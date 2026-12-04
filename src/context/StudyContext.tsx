@@ -1,0 +1,597 @@
+import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { createInitialState } from '../lib/defaultData';
+import { addDaysISO, toISODate } from '../lib/dateUtils';
+import type {
+  AnkiCard,
+  CalendarEvent,
+  DayRoutineMode,
+  ErrorEntry,
+  Milestone,
+  ReviewInterval,
+  RoutineConfig,
+  StudySession,
+  StudyState,
+  Subject,
+  TopicStatus,
+  Track,
+} from '../types/study';
+
+const STORAGE_KEY = 'studyrat_state_v1';
+const LOCAL_USER_KEY = 'studyrat_local_user_v1';
+
+interface AuthState {
+  user: User | null;
+  localMode: boolean;
+  loading: boolean;
+  syncStatus: 'idle' | 'saving' | 'saved' | 'error';
+}
+
+interface StudyContextValue {
+  state: StudyState;
+  auth: AuthState;
+  activeTrack: Track | undefined;
+  isSupabaseConfigured: boolean;
+  // Auth
+  signInWithEmail: (email: string, password: string) => Promise<string | null>;
+  signUpWithEmail: (email: string, password: string, name: string) => Promise<string | null>;
+  signOut: () => Promise<void>;
+  enterLocalMode: (name?: string) => void;
+  // Profile & Backup
+  updateUserName: (name: string) => void;
+  updateTargetScore: (score: number) => void;
+  setActiveTrackId: (trackId: string) => void;
+  exportBackupJson: () => void;
+  importBackupJson: (jsonText: string) => { ok: boolean; error?: string };
+  // Tracks & Topics
+  addTrack: (track: Track) => void;
+  deleteTrack: (trackId: string) => void;
+  addSubject: (trackId: string, name: string) => void;
+  addTopic: (trackId: string, subjectId: string, code: string, title: string) => void;
+  cycleTopicStatus: (trackId: string, subjectId: string, topicId: string, nextStatus?: TopicStatus) => void;
+  deleteTopic: (trackId: string, subjectId: string, topicId: string) => void;
+  // Reviews
+  toggleReviewCompleted: (reviewId: string) => void;
+  replanOverdueReviews: () => number;
+  // Sessions
+  addSession: (session: Omit<StudySession, 'id'>) => void;
+  // Calendar & Routine
+  addEvent: (event: Omit<CalendarEvent, 'id'>) => void;
+  deleteEvent: (eventId: string) => void;
+  setDayMode: (isoDate: string, mode: DayRoutineMode) => void;
+  updateRoutine: (routine: RoutineConfig) => void;
+  addMilestone: (milestone: Omit<Milestone, 'id'>) => void;
+  deleteMilestone: (id: string) => void;
+  // Errors
+  addError: (entry: Omit<ErrorEntry, 'id'>) => void;
+  deleteError: (id: string) => void;
+  // Anki
+  addAnkiCard: (card: Omit<AnkiCard, 'id' | 'createdAt' | 'exported'>) => void;
+  deleteAnkiCard: (id: string) => void;
+  markAnkiCardsExported: (ids: string[]) => void;
+}
+
+const StudyContext = createContext<StudyContextValue | null>(null);
+
+function loadLocalState(): StudyState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StudyState;
+      if (parsed && Array.isArray(parsed.tracks)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore corrupted local storage
+  }
+  return createInitialState();
+}
+
+export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<StudyState>(() => loadLocalState());
+  const [auth, setAuth] = useState<AuthState>({
+    user: null,
+    localMode: localStorage.getItem(LOCAL_USER_KEY) === 'true' || !isSupabaseConfigured,
+    loading: isSupabaseConfigured,
+    syncStatus: 'idle',
+  });
+
+  // Save to localStorage whenever state changes
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore quota errors
+    }
+  }, [state]);
+
+  // Sync with Supabase Auth
+  useEffect(() => {
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => {
+      const user = data.session?.user ?? null;
+      setAuth((prev) => ({
+        ...prev,
+        user,
+        loading: false,
+        localMode: user ? false : prev.localMode,
+      }));
+      if (user) {
+        loadFromSupabase(user.id);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const user = session?.user ?? null;
+      setAuth((prev) => ({
+        ...prev,
+        user,
+        loading: false,
+        localMode: user ? false : prev.localMode,
+      }));
+      if (user) {
+        loadFromSupabase(user.id);
+      }
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const loadFromSupabase = async (userId: string) => {
+    if (!supabase) return;
+    const { data, error } = await supabase
+      .from('study_profiles')
+      .select('data')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!error && data?.data && Array.isArray((data.data as StudyState).tracks)) {
+      setState(data.data as StudyState);
+    }
+  };
+
+  // Debounced save to Supabase when authenticated
+  useEffect(() => {
+    if (!supabase || !auth.user) return;
+    const userId = auth.user.id;
+    setAuth((prev) => ({ ...prev, syncStatus: 'saving' }));
+
+    const timer = setTimeout(async () => {
+      const { error } = await supabase!.from('study_profiles').upsert({
+        user_id: userId,
+        data: state,
+        updated_at: new Date().toISOString(),
+      });
+      setAuth((prev) => ({
+        ...prev,
+        syncStatus: error ? 'error' : 'saved',
+      }));
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [state, auth.user]);
+
+  const signInWithEmail = useCallback(async (email: string, password: string): Promise<string | null> => {
+    if (!supabase) return 'Supabase não configurado neste ambiente.';
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    return error ? error.message : null;
+  }, []);
+
+  const signUpWithEmail = useCallback(
+    async (email: string, password: string, name: string): Promise<string | null> => {
+      if (!supabase) return 'Supabase não configurado neste ambiente.';
+      const { error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { name } },
+      });
+      if (!error && name.trim()) {
+        setState((prev) => ({ ...prev, userName: name.trim() }));
+      }
+      return error ? error.message : null;
+    },
+    []
+  );
+
+  const signOut = useCallback(async () => {
+    if (supabase && auth.user) {
+      await supabase.auth.signOut();
+    }
+    localStorage.removeItem(LOCAL_USER_KEY);
+    setAuth({ user: null, localMode: false, loading: false, syncStatus: 'idle' });
+  }, [auth.user]);
+
+  const enterLocalMode = useCallback((name?: string) => {
+    localStorage.setItem(LOCAL_USER_KEY, 'true');
+    if (name && name.trim()) {
+      setState((prev) => ({ ...prev, userName: name.trim() }));
+    }
+    setAuth((prev) => ({ ...prev, localMode: true, loading: false }));
+  }, []);
+
+  const activeTrack = useMemo(
+    () => state.tracks.find((t) => t.id === state.activeTrackId) ?? state.tracks[0],
+    [state.tracks, state.activeTrackId]
+  );
+
+  const updateUserName = useCallback((name: string) => {
+    setState((prev) => ({ ...prev, userName: name }));
+  }, []);
+
+  const updateTargetScore = useCallback((score: number) => {
+    setState((prev) => ({ ...prev, targetScore: Math.max(1, Math.min(100, score)) }));
+  }, []);
+
+  const setActiveTrackId = useCallback((trackId: string) => {
+    setState((prev) => ({ ...prev, activeTrackId: trackId }));
+  }, []);
+
+  const exportBackupJson = useCallback(() => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `studyrat-backup-${toISODate()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [state]);
+
+  const importBackupJson = useCallback((jsonText: string): { ok: boolean; error?: string } => {
+    try {
+      const parsed = JSON.parse(jsonText) as StudyState;
+      if (!parsed || !Array.isArray(parsed.tracks)) {
+        return { ok: false, error: 'Arquivo inválido: estrutura de trilhas não encontrada.' };
+      }
+      setState(parsed);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Não foi possível ler o arquivo JSON.' };
+    }
+  }, []);
+
+  const addTrack = useCallback((track: Track) => {
+    setState((prev) => ({
+      ...prev,
+      tracks: [...prev.tracks, track],
+      activeTrackId: track.id,
+    }));
+  }, []);
+
+  const deleteTrack = useCallback((trackId: string) => {
+    setState((prev) => {
+      const remaining = prev.tracks.filter((t) => t.id !== trackId);
+      return {
+        ...prev,
+        tracks: remaining,
+        activeTrackId: prev.activeTrackId === trackId ? remaining[0]?.id ?? '' : prev.activeTrackId,
+      };
+    });
+  }, []);
+
+  const addSubject = useCallback((trackId: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const newSubject: Subject = {
+      id: `sub-${Date.now()}`,
+      name: trimmed,
+      topics: [],
+    };
+    setState((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((t) =>
+        t.id === trackId ? { ...t, subjects: [...t.subjects, newSubject] } : t
+      ),
+    }));
+  }, []);
+
+  const addTopic = useCallback((trackId: string, subjectId: string, code: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setState((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((t) =>
+        t.id === trackId
+          ? {
+              ...t,
+              subjects: t.subjects.map((s) =>
+                s.id === subjectId
+                  ? {
+                      ...s,
+                      topics: [
+                        ...s.topics,
+                        {
+                          id: `top-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          code: code.trim() || String(s.topics.length + 1),
+                          title: trimmed,
+                          status: 'pendente',
+                        },
+                      ],
+                    }
+                  : s
+              ),
+            }
+          : t
+      ),
+    }));
+  }, []);
+
+  const cycleTopicStatus = useCallback(
+    (trackId: string, subjectId: string, topicId: string, explicitStatus?: TopicStatus) => {
+      const order: TopicStatus[] = ['pendente', 'estudado', 'revisado', 'dominado'];
+      const today = toISODate();
+
+      setState((prev) => {
+        let topicTitle = '';
+        let subjectName = '';
+        let becameStudied = false;
+
+        const tracks = prev.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          return {
+            ...t,
+            subjects: t.subjects.map((s) => {
+              if (s.id !== subjectId) return s;
+              subjectName = s.name;
+              return {
+                ...s,
+                topics: s.topics.map((top) => {
+                  if (top.id !== topicId) return top;
+                  topicTitle = top.title;
+                  const next =
+                    explicitStatus ?? order[(order.indexOf(top.status) + 1) % order.length];
+                  if (top.status === 'pendente' && next !== 'pendente') {
+                    becameStudied = true;
+                  }
+                  return {
+                    ...top,
+                    status: next,
+                    studiedAt: next === 'pendente' ? undefined : top.studiedAt ?? today,
+                  };
+                }),
+              };
+            }),
+          };
+        });
+
+        let reviews = prev.reviews;
+        if (becameStudied && topicTitle) {
+          const alreadyExists = reviews.some((r) => r.topicId === topicId);
+          if (!alreadyExists) {
+            const intervals: { label: ReviewInterval; days: number }[] = [
+              { label: 'D+1', days: 1 },
+              { label: 'D+7', days: 7 },
+              { label: 'D+30', days: 30 },
+            ];
+            const created = intervals.map((inv) => ({
+              id: `rev-${topicId}-${inv.label}`,
+              trackId,
+              subjectName,
+              topicId,
+              topicTitle,
+              interval: inv.label,
+              studiedDate: today,
+              dueDate: addDaysISO(today, inv.days),
+              completed: false,
+            }));
+            reviews = [...reviews, ...created];
+          }
+        }
+
+        return { ...prev, tracks, reviews };
+      });
+    },
+    []
+  );
+
+  const deleteTopic = useCallback((trackId: string, subjectId: string, topicId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((t) =>
+        t.id === trackId
+          ? {
+              ...t,
+              subjects: t.subjects.map((s) =>
+                s.id === subjectId
+                  ? { ...s, topics: s.topics.filter((top) => top.id !== topicId) }
+                  : s
+              ),
+            }
+          : t
+      ),
+      reviews: prev.reviews.filter((r) => r.topicId !== topicId),
+    }));
+  }, []);
+
+  const toggleReviewCompleted = useCallback((reviewId: string) => {
+    const today = toISODate();
+    setState((prev) => ({
+      ...prev,
+      reviews: prev.reviews.map((r) =>
+        r.id === reviewId
+          ? { ...r, completed: !r.completed, completedAt: !r.completed ? today : undefined }
+          : r
+      ),
+    }));
+  }, []);
+
+  const replanOverdueReviews = useCallback((): number => {
+    const today = toISODate();
+    let count = 0;
+    setState((prev) => {
+      // Distribui revisões atrasadas respeitando no máximo 4 por dia e pulando dias de descanso
+      const overdue = prev.reviews.filter((r) => !r.completed && r.dueDate < today);
+      count = overdue.length;
+      if (count === 0) return prev;
+
+      const updatedIds = new Map<string, string>();
+      let dayOffset = 0;
+      let usedInDay = 0;
+
+      for (const rev of overdue) {
+        let targetDate = addDaysISO(today, dayOffset);
+        while (prev.dailyModes[targetDate] === 'descanso') {
+          dayOffset++;
+          targetDate = addDaysISO(today, dayOffset);
+        }
+        updatedIds.set(rev.id, targetDate);
+        usedInDay++;
+        if (usedInDay >= 4) {
+          dayOffset++;
+          usedInDay = 0;
+        }
+      }
+
+      return {
+        ...prev,
+        reviews: prev.reviews.map((r) =>
+          updatedIds.has(r.id) ? { ...r, dueDate: updatedIds.get(r.id)! } : r
+        ),
+      };
+    });
+    return count;
+  }, []);
+
+  const addSession = useCallback((session: Omit<StudySession, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: [
+        { ...session, id: `ses-${Date.now()}` },
+        ...prev.sessions,
+      ],
+    }));
+  }, []);
+
+  const addEvent = useCallback((event: Omit<CalendarEvent, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      events: [...prev.events, { ...event, id: `ev-${Date.now()}` }],
+    }));
+  }, []);
+
+  const deleteEvent = useCallback((eventId: string) => {
+    setState((prev) => ({
+      ...prev,
+      events: prev.events.filter((e) => e.id !== eventId),
+    }));
+  }, []);
+
+  const setDayMode = useCallback((isoDate: string, mode: DayRoutineMode) => {
+    setState((prev) => ({
+      ...prev,
+      dailyModes: { ...prev.dailyModes, [isoDate]: mode },
+    }));
+  }, []);
+
+  const updateRoutine = useCallback((routine: RoutineConfig) => {
+    setState((prev) => ({ ...prev, routine }));
+  }, []);
+
+  const addMilestone = useCallback((milestone: Omit<Milestone, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      milestones: [...prev.milestones, { ...milestone, id: `ms-${Date.now()}` }].sort((a, b) =>
+        a.date.localeCompare(b.date)
+      ),
+    }));
+  }, []);
+
+  const deleteMilestone = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      milestones: prev.milestones.filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  const addError = useCallback((entry: Omit<ErrorEntry, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      errors: [{ ...entry, id: `err-${Date.now()}` }, ...prev.errors],
+    }));
+  }, []);
+
+  const deleteError = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      errors: prev.errors.filter((e) => e.id !== id),
+    }));
+  }, []);
+
+  const addAnkiCard = useCallback((card: Omit<AnkiCard, 'id' | 'createdAt' | 'exported'>) => {
+    setState((prev) => ({
+      ...prev,
+      ankiCards: [
+        {
+          ...card,
+          id: `anki-${Date.now()}`,
+          exported: false,
+          createdAt: toISODate(),
+        },
+        ...prev.ankiCards,
+      ],
+    }));
+  }, []);
+
+  const deleteAnkiCard = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      ankiCards: prev.ankiCards.filter((c) => c.id !== id),
+    }));
+  }, []);
+
+  const markAnkiCardsExported = useCallback((ids: string[]) => {
+    const idSet = new Set(ids);
+    setState((prev) => ({
+      ...prev,
+      ankiCards: prev.ankiCards.map((c) => (idSet.has(c.id) ? { ...c, exported: true } : c)),
+    }));
+  }, []);
+
+  const value: StudyContextValue = {
+    state,
+    auth,
+    activeTrack,
+    isSupabaseConfigured,
+    signInWithEmail,
+    signUpWithEmail,
+    signOut,
+    enterLocalMode,
+    updateUserName,
+    updateTargetScore,
+    setActiveTrackId,
+    exportBackupJson,
+    importBackupJson,
+    addTrack,
+    deleteTrack,
+    addSubject,
+    addTopic,
+    cycleTopicStatus,
+    deleteTopic,
+    toggleReviewCompleted,
+    replanOverdueReviews,
+    addSession,
+    addEvent,
+    deleteEvent,
+    setDayMode,
+    updateRoutine,
+    addMilestone,
+    deleteMilestone,
+    addError,
+    deleteError,
+    addAnkiCard,
+    deleteAnkiCard,
+    markAnkiCardsExported,
+  };
+
+  return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
+};
+
+export function useStudy() {
+  const ctx = useContext(StudyContext);
+  if (!ctx) throw new Error('useStudy deve ser usado dentro de StudyProvider');
+  return ctx;
+}

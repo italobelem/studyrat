@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Lora", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+
+  --color-rose-bg: #FDF6F8;
+  --color-rose-surface: #FAF0F3;
+  --color-rose-active: #F6E2E9;
+  --color-rose-border: #F0DCE2;
+  --color-rose-ink: #3B2630;
+  --color-rose-muted: #7C636F;
+  --color-rose-accent: #9E4B6C;
+  --color-rose-accent-hover: #863B59;
+
+  --color-gold-bg: #FBF5E8;
+  --color-gold-border: #EDD8B0;
+  --color-gold-ink: #9A7228;
+  --color-gold-accent: #C69B53;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-rose-bg);
+    color: var(--color-rose-ink);
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--font-serif);
+  }
+}
+
+/* Scrollbar sutil */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #E8CED7;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #D6B1BF;
+}
