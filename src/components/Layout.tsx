@@ -105,13 +105,15 @@ export const Layout: React.FC<LayoutProps> = ({
     <div className="flex flex-col h-full bg-white border-r border-[#F0DCE2]">
       <div className="px-5 pt-6 pb-4">
         <div className="flex items-center justify-between">
-          <div>
-            <h1 className="font-editorial text-lg font-semibold text-[#3B2630] leading-tight">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/rats/rat-mascot.jpg"
+              alt="Mascote StudyRat"
+              className="w-12 h-12 object-contain mix-blend-multiply shrink-0 select-none"
+            />
+            <h1 className="font-editorial text-2xl font-bold text-[#3B2630] tracking-tight leading-none">
               StudyRat
             </h1>
-            <p className="text-[11px] text-[#9A7228] font-medium tracking-wide">
-              {state.studyTitle}
-            </p>
           </div>
           <button
             onClick={() => setMobileMenuOpen(false)}

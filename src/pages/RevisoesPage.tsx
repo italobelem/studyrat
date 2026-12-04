@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, Circle, RefreshCw, Calendar, AlertCircle } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { addDaysISO, formatDayMonth, toISODate } from '../lib/dateUtils';
+import { PageHeader } from '../components/PageHeader';
 
 export const RevisoesPage: React.FC = () => {
   const { state, toggleReviewCompleted, replanOverdueReviews } = useStudy();
@@ -35,24 +36,23 @@ export const RevisoesPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Revisões</h1>
-          <p className="text-sm text-[#7C636F] mt-1">
-            D+1, D+7 e D+30 automáticas de cada tópico que você marcou como estudado.
-          </p>
-        </div>
-
-        {overdue.length > 0 && (
-          <button
-            onClick={handleReplan}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FBF5E8] hover:bg-[#F5E8CE] text-[#9A7228] border border-[#EDD8B0] text-xs font-semibold cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Replanejar atrasadas ({overdue.length})
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Revisões"
+        subtitle="D+1, D+7 e D+30 automáticas de cada tópico que você marcou como estudado."
+        ratImage="/rats/rat-happy.jpg"
+        ratAlt="Ratinho comemorando revisões"
+        action={
+          overdue.length > 0 ? (
+            <button
+              onClick={handleReplan}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FBF5E8] hover:bg-[#F5E8CE] text-[#9A7228] border border-[#EDD8B0] text-xs font-semibold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Replanejar atrasadas ({overdue.length})
+            </button>
+          ) : undefined
+        }
+      />
 
       {replanMsg && (
         <div className="text-xs text-[#9A7228] bg-[#FBF5E8] border border-[#EDD8B0] rounded-xl px-4 py-2.5">

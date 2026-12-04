@@ -116,7 +116,12 @@ export interface YearMonthPlan {
   topicsTarget: number;
 }
 
-export type ErrorBox = 1 | 2 | 3;
+export type ErrorBox = string;
+
+export interface ErrorBoxConfig {
+  id: string;
+  label: string;
+}
 
 export interface ErrorEntry {
   id: string;
@@ -155,6 +160,7 @@ export interface StudyState {
   routine: RoutineConfig;
   milestones: Milestone[];
   yearPlan: YearMonthPlan[];
+  errorBoxes?: ErrorBoxConfig[];
   errors: ErrorEntry[];
   ankiCards: AnkiCard[];
 }

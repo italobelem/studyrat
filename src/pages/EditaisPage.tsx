@@ -8,10 +8,17 @@ import {
   Loader2,
   FileText,
   X,
+  Sparkles,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
-import { parseEditalPdf, type ParsedEditalResult } from '../lib/pdfParser';
-import type { TopicStatus } from '../types/study';
+import {
+  extractSubjectsForCargo,
+  parseEditalPdfDocument,
+  type ParsedEditalDocument,
+} from '../lib/pdfParser';
+import { detectCargosWithAI, extractSyllabusWithAI } from '../lib/aiEditalParser';
+import { PageHeader } from '../components/PageHeader';
+import type { Subject, TopicStatus } from '../types/study';
 
 const STATUS_STYLE: Record<TopicStatus, { label: string; badge: string }> = {
   pendente: { label: 'Pendente', badge: 'bg-[#FAF0F3] text-[#7C636F]' },
@@ -26,6 +33,7 @@ export const EditaisPage: React.FC = () => {
     activeTrack,
     setActiveTrackId,
     addTrack,
+    deleteTrack,
     addSubject,
     addTopic,
     cycleTopicStatus,
@@ -38,11 +46,17 @@ export const EditaisPage: React.FC = () => {
   const [newTopicCode, setNewTopicCode] = useState('');
   const [newTopicTitle, setNewTopicTitle] = useState('');
 
-  // PDF Import state
+  // PDF Import + RAG/IA state
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
-  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfStage, setPdfStage] = useState<'idle' | 'reading' | 'ready' | 'extracting'>('idle');
+  const [pdfStatusMsg, setPdfStatusMsg] = useState('');
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [pdfResult, setPdfResult] = useState<ParsedEditalResult | null>(null);
+  const [pdfDoc, setPdfDoc] = useState<ParsedEditalDocument | null>(null);
+  const [detectedCargos, setDetectedCargos] = useState<string[]>([]);
+  const [selectedCargo, setSelectedCargo] = useState<string>('');
+  const [customCargoInput, setCustomCargoInput] = useState<string>('');
+  const [previewSubjects, setPreviewSubjects] = useState<Subject[]>([]);
+  const [extractionInfo, setExtractionInfo] = useState<string | null>(null);
   const [pdfTrackName, setPdfTrackName] = useState('');
   const pdfInputRef = useRef<HTMLInputElement>(null);
 
@@ -71,38 +85,119 @@ export const EditaisPage: React.FC = () => {
       t.code.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  // Passo 1: Ler PDF + RAG preliminar + Detectar cargos (com IA se configurada)
   const handlePdfSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setPdfError(null);
-    setPdfLoading(true);
-    setPdfResult(null);
+    setPdfStage('reading');
+    setPdfStatusMsg('Lendo páginas do PDF e isolando o Conteúdo Programático (RAG preliminar)...');
+    setPdfDoc(null);
+    setDetectedCargos([]);
+    setSelectedCargo('');
+    setCustomCargoInput('');
+    setPreviewSubjects([]);
+    setExtractionInfo(null);
     setPdfTrackName(file.name.replace(/\.pdf$/i, ''));
 
     try {
-      const result = await parseEditalPdf(file);
-      setPdfResult(result);
+      const doc = await parseEditalPdfDocument(file);
+      setPdfDoc(doc);
+
+      setPdfStatusMsg('Identificando os cargos e especialidades do edital...');
+      const aiCargos = await detectCargosWithAI(doc.cargoExcerptText);
+      const cargosList = aiCargos ?? doc.cargos.map((c) => c.name);
+
+      setDetectedCargos(cargosList);
+      setSelectedCargo(cargosList[0] ?? '__custom__');
+      setPdfStage('ready');
+      setPdfStatusMsg('');
     } catch {
       setPdfError(
-        'Não foi possível extrair o texto deste PDF. Verifique se o arquivo não é uma imagem escaneada.'
+        'Não foi possível ler este PDF. Verifique se o arquivo possui texto selecionável.'
       );
+      setPdfStage('idle');
     } finally {
-      setPdfLoading(false);
       e.target.value = '';
     }
   };
 
+  // Passo 2: Extrair matérias APENAS do cargo selecionado no Dropdown (zero lag ao digitar!)
+  const handleExtractForSelectedCargo = async () => {
+    if (!pdfDoc) return;
+    setPdfError(null);
+    setExtractionInfo(null);
+
+    const cargoTarget =
+      selectedCargo === '__custom__'
+        ? customCargoInput.trim()
+        : selectedCargo === '__all__'
+        ? ''
+        : selectedCargo;
+
+    setPdfStage('extracting');
+
+    try {
+      if (cargoTarget) {
+        setPdfStatusMsg(`Selecionando matérias e tópicos para "${cargoTarget}"...`);
+        const aiSubjects = await extractSyllabusWithAI(pdfDoc.syllabusText, cargoTarget);
+        if (aiSubjects && aiSubjects.length > 0) {
+          setPreviewSubjects(aiSubjects);
+          setExtractionInfo(
+            `Conteúdo filtrado para "${cargoTarget}" (Conhecimentos Gerais + Específicos).`
+          );
+          setPdfStage('ready');
+          return;
+        }
+      }
+
+      // Fallback local (RAG) caso a API não esteja disponível localmente
+      setPdfStatusMsg('Filtrando matérias do edital...');
+      const res = extractSubjectsForCargo(pdfDoc, cargoTarget);
+      setPreviewSubjects(res.subjects);
+      if (res.matchedMode === 'cargo') {
+        setExtractionInfo(`Filtro ativo: ${res.matchedSectionNames.join(' + ')}`);
+      } else if (res.matchedMode === 'not_found' && cargoTarget) {
+        setExtractionInfo(
+          `Cargo "${cargoTarget}" não encontrado diretamente — exibindo todas as matérias detectadas.`
+        );
+      } else {
+        setExtractionInfo('Exibindo todas as matérias detectadas no edital.');
+      }
+      setPdfStage('ready');
+    } catch {
+      setPdfError('Erro ao extrair matérias do edital. Tente novamente.');
+      setPdfStage('ready');
+    } finally {
+      setPdfStatusMsg('');
+    }
+  };
+
   const handleConfirmPdfImport = () => {
-    if (!pdfResult || pdfResult.subjects.length === 0) return;
+    if (!pdfDoc || previewSubjects.length === 0) return;
+    const cargoLabel =
+      selectedCargo === '__custom__'
+        ? customCargoInput.trim()
+        : selectedCargo === '__all__'
+        ? ''
+        : selectedCargo;
+    const baseName = pdfTrackName.trim() || 'Edital importado';
+    const fullName = cargoLabel ? `${baseName} · ${cargoLabel}` : baseName;
+
     addTrack({
       id: `track-pdf-${Date.now()}`,
-      name: pdfTrackName.trim() || 'Edital importado via PDF',
-      subtitle: `Importado de PDF (${pdfResult.pageCount} pág.)`,
-      subjects: pdfResult.subjects,
+      name: fullName,
+      subtitle: `Importado de PDF (${pdfDoc.pageCount} pág.)`,
+      subjects: previewSubjects,
     });
     setPdfModalOpen(false);
-    setPdfResult(null);
-    setPdfTrackName('');
+    setPdfStage('idle');
+    setPdfDoc(null);
+    setPreviewSubjects([]);
+    setDetectedCargos([]);
+    setSelectedCargo('');
+    setCustomCargoInput('');
+    setExtractionInfo(null);
   };
 
   const handleAddSubject = (e: React.FormEvent) => {
@@ -122,41 +217,62 @@ export const EditaisPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">
-            Editais e trilhas
-          </h1>
-          <p className="text-sm text-[#7C636F] mt-1">
-            Conteúdo programático item por item: estudado, revisado e dominado.
-          </p>
-        </div>
+      <PageHeader
+        title="Editais e trilhas"
+        subtitle="Conteúdo programático item por item: estudado, revisado e dominado."
+        ratImage="/rats/rat-study.jpg"
+        ratAlt="Ratinho estudando edital"
+        action={
+          <button
+            onClick={() => setPdfModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#9E4B6C] hover:bg-[#863B59] text-white text-sm font-medium transition-colors cursor-pointer"
+          >
+            <FileUp className="w-4 h-4" />
+            Importar edital (PDF)
+          </button>
+        }
+      />
 
-        <button
-          onClick={() => setPdfModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#9E4B6C] hover:bg-[#863B59] text-white text-sm font-medium transition-colors cursor-pointer"
-        >
-          <FileUp className="w-4 h-4" />
-          Importar edital (PDF)
-        </button>
-      </div>
-
-      {/* Seletor de trilhas + busca */}
+      {/* Seletor de trilhas + excluir trilha + busca */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {state.tracks.map((track) => (
-            <button
-              key={track.id}
-              onClick={() => setActiveTrackId(track.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                track.id === activeTrack?.id
-                  ? 'bg-white border-[#9E4B6C] text-[#3B2630]'
-                  : 'bg-[#FAF0F3] border-[#F0DCE2] text-[#7C636F] hover:bg-white'
-              }`}
-            >
-              {track.name}
-            </button>
-          ))}
+          {state.tracks.map((track) => {
+            const isSelected = track.id === activeTrack?.id;
+            return (
+              <div key={track.id} className="inline-flex items-center">
+                <button
+                  onClick={() => setActiveTrackId(track.id)}
+                  className={`px-3.5 py-2 text-xs font-medium border transition-colors cursor-pointer ${
+                    state.tracks.length > 1 ? 'rounded-l-xl border-r-0' : 'rounded-xl'
+                  } ${
+                    isSelected
+                      ? 'bg-white border-[#9E4B6C] text-[#3B2630]'
+                      : 'bg-[#FAF0F3] border-[#F0DCE2] text-[#7C636F] hover:bg-white'
+                  }`}
+                >
+                  {track.name}
+                </button>
+                {state.tracks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Excluir o edital "${track.name}"?`)) {
+                        deleteTrack(track.id);
+                      }
+                    }}
+                    className={`px-2 py-2 rounded-r-xl border text-xs transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-white border-[#9E4B6C] text-[#A68B97] hover:text-[#9E3B52]'
+                        : 'bg-[#FAF0F3] border-[#F0DCE2] text-[#A68B97] hover:text-[#9E3B52]'
+                    }`}
+                    title={`Excluir ${track.name}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="relative w-full sm:w-64">
@@ -201,7 +317,8 @@ export const EditaisPage: React.FC = () => {
             <div className="space-y-1.5 pt-2 border-t border-[#FAF0F3]">
               {activeTrack.subjects.map((sub) => {
                 const subSeen = sub.topics.filter((t) => t.status !== 'pendente').length;
-                const pct = sub.topics.length > 0 ? Math.round((subSeen / sub.topics.length) * 100) : 0;
+                const pct =
+                  sub.topics.length > 0 ? Math.round((subSeen / sub.topics.length) * 100) : 0;
                 const isSelected = sub.id === selectedSubjectId;
 
                 return (
@@ -376,10 +493,10 @@ export const EditaisPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal de Importação de PDF */}
+      {/* Modal de Importação de PDF com RAG preliminar + IA (CAG) + Dropdown de Cargos */}
       {pdfModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#3B2630]/35 backdrop-blur-[1px]">
-          <div className="w-full max-w-xl bg-white border border-[#F0DCE2] rounded-2xl p-6 space-y-4 max-h-[88vh] overflow-y-auto">
+          <div className="w-full max-w-xl bg-white border border-[#F0DCE2] rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="font-editorial text-xl font-semibold text-[#3B2630]">
                 Importar edital em PDF
@@ -393,27 +510,31 @@ export const EditaisPage: React.FC = () => {
             </div>
 
             <p className="text-xs text-[#7C636F] leading-relaxed">
-              Envie o PDF do edital do seu concurso ou prova. A leitura acontece localmente no seu
-              navegador (sem precisar de servidor) e identifica automaticamente matérias e tópicos
-              numerados.
+              Envie o PDF do edital. O StudyRat identifica os cargos disponíveis para você escolher
+              a sua especialidade e montar o plano automaticamente.
             </p>
 
+            {/* Área de upload */}
             <div
-              onClick={() => pdfInputRef.current?.click()}
-              className="border-2 border-dashed border-[#E8CED7] hover:border-[#9E4B6C] rounded-2xl p-6 text-center bg-[#FDF9FA] cursor-pointer transition-colors"
+              onClick={() => pdfStage !== 'reading' && pdfStage !== 'extracting' && pdfInputRef.current?.click()}
+              className="border-2 border-dashed border-[#E8CED7] hover:border-[#9E4B6C] rounded-2xl p-5 text-center bg-[#FDF9FA] cursor-pointer transition-colors"
             >
-              {pdfLoading ? (
-                <div className="flex flex-col items-center gap-2 text-[#9E4B6C]">
+              {pdfStage === 'reading' || pdfStage === 'extracting' ? (
+                <div className="flex flex-col items-center gap-2 text-[#9E4B6C] py-2">
                   <Loader2 className="w-6 h-6 animate-spin" />
-                  <span className="text-xs font-medium">Lendo PDF e extraindo conteúdo...</span>
+                  <span className="text-xs font-medium">{pdfStatusMsg}</span>
                 </div>
               ) : (
-                <div className="flex flex-col items-center gap-2 text-[#7C636F]">
-                  <FileText className="w-7 h-7 text-[#C69B53]" />
+                <div className="flex flex-col items-center gap-1.5 text-[#7C636F]">
+                  <FileText className="w-6 h-6 text-[#C69B53]" />
                   <span className="text-sm font-medium text-[#3B2630]">
-                    Clique para escolher um arquivo PDF
+                    {pdfDoc ? 'Trocar arquivo PDF' : 'Clique para escolher o PDF do edital'}
                   </span>
-                  <span className="text-xs">Editais em texto selecionável (.pdf)</span>
+                  <span className="text-[11px]">
+                    {pdfDoc
+                      ? `Carregado: ${pdfTrackName} (${pdfDoc.pageCount} páginas)`
+                      : 'Editais em texto selecionável (.pdf)'}
+                  </span>
                 </div>
               )}
               <input
@@ -431,35 +552,106 @@ export const EditaisPage: React.FC = () => {
               </div>
             )}
 
-            {pdfResult && (
-              <div className="space-y-4 pt-2">
-                <div>
-                  <label className="block text-xs font-medium text-[#7C636F] mb-1">
-                    Nome da nova trilha
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfTrackName}
-                    onChange={(e) => setPdfTrackName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-[#FDF6F8] border border-[#F0DCE2] rounded-xl focus:outline-none focus:border-[#C69B53]"
-                  />
+            {/* Etapa 2: Dropdown de Cargos + Botão de extração */}
+            {pdfDoc && pdfStage === 'ready' && (
+              <div className="space-y-4 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#7C636F] mb-1">
+                      Nome da trilha
+                    </label>
+                    <input
+                      type="text"
+                      value={pdfTrackName}
+                      onChange={(e) => setPdfTrackName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#F0DCE2] rounded-xl focus:outline-none focus:border-[#C69B53]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#7C636F] mb-1">
+                      Selecione o cargo / especialidade
+                    </label>
+                    <select
+                      value={selectedCargo}
+                      onChange={(e) => setSelectedCargo(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#EDD8B0] rounded-xl focus:outline-none focus:border-[#C69B53]"
+                    >
+                      {detectedCargos.map((cargo) => (
+                        <option key={cargo} value={cargo}>
+                          {cargo}
+                        </option>
+                      ))}
+                      <option value="__custom__">Digitar outro cargo manualmente...</option>
+                      <option value="__all__">Todos os cargos (edital completo)</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="bg-[#FDF9FA] border border-[#F0DCE2] rounded-xl p-4 space-y-2">
-                  <div className="text-xs font-semibold text-[#3B2630]">
-                    Prévia detectada ({pdfResult.subjects.length} matérias ·{' '}
-                    {pdfResult.subjects.reduce((acc, s) => acc + s.topics.length, 0)} tópicos ·{' '}
-                    {pdfResult.pageCount} páginas)
+                {selectedCargo === '__custom__' && (
+                  <div>
+                    <label className="block text-xs font-medium text-[#7C636F] mb-1">
+                      Nome do cargo (como está no edital)
+                    </label>
+                    <input
+                      type="text"
+                      value={customCargoInput}
+                      onChange={(e) => setCustomCargoInput(e.target.value)}
+                      placeholder="Ex: Desenvolvimento de Software, Analista Judiciário..."
+                      className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#EDD8B0] rounded-xl focus:outline-none focus:border-[#C69B53]"
+                    />
                   </div>
-                  <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
-                    {pdfResult.subjects.map((sub) => (
-                      <div key={sub.id} className="text-xs">
-                        <span className="font-semibold text-[#9E4B6C]">{sub.name}</span>{' '}
-                        <span className="text-[#7C636F]">({sub.topics.length} tópicos)</span>
-                      </div>
-                    ))}
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleExtractForSelectedCargo}
+                  className="w-full py-2.5 rounded-xl bg-[#FBF5E8] hover:bg-[#F4E7C8] border border-[#EDD8B0] text-[#9A7228] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Extrair matérias para este cargo
+                </button>
+
+                {extractionInfo && (
+                  <div className="text-[11px] text-[#3B2630] bg-[#FAF0F3] border border-[#F0DCE2] rounded-xl px-3 py-2">
+                    {extractionInfo}
                   </div>
-                </div>
+                )}
+
+                {previewSubjects.length > 0 && (
+                  <div className="bg-[#FDF9FA] border border-[#F0DCE2] rounded-xl p-4 space-y-2">
+                    <div className="text-xs font-semibold text-[#3B2630]">
+                      Prévia ({previewSubjects.length} matérias ·{' '}
+                      {previewSubjects.reduce((acc, s) => acc + s.topics.length, 0)} tópicos)
+                    </div>
+                    <p className="text-[11px] text-[#7C636F]">
+                      Revise abaixo e remova qualquer matéria que não queira importar:
+                    </p>
+                    <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                      {previewSubjects.map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="flex items-center justify-between gap-2 text-xs bg-white border border-[#F0DCE2] rounded-lg px-2.5 py-1.5"
+                        >
+                          <div className="truncate">
+                            <span className="font-semibold text-[#9E4B6C]">{sub.name}</span>{' '}
+                            <span className="text-[#7C636F]">({sub.topics.length} tópicos)</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewSubjects((prev) => prev.filter((s) => s.id !== sub.id))
+                            }
+                            className="text-[#A68B97] hover:text-[#9E3B52] cursor-pointer shrink-0"
+                            title="Remover matéria da importação"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-2">
                   <button
@@ -470,7 +662,8 @@ export const EditaisPage: React.FC = () => {
                   </button>
                   <button
                     onClick={handleConfirmPdfImport}
-                    className="px-4 py-2 rounded-xl bg-[#9E4B6C] hover:bg-[#863B59] text-white text-xs font-medium cursor-pointer"
+                    disabled={previewSubjects.length === 0}
+                    className="px-4 py-2 rounded-xl bg-[#9E4B6C] hover:bg-[#863B59] disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
                   >
                     Importar trilha
                   </button>

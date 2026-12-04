@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { MONTHS_PT, formatLongDatePT, toISODate } from '../lib/dateUtils';
+import { PageHeader } from '../components/PageHeader';
 import type { CalendarEvent, DayRoutineMode } from '../types/study';
 
 const MODE_LABELS: { id: DayRoutineMode; label: string; sub: string }[] = [
@@ -89,12 +90,12 @@ export const CalendarioPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Calendário</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          Seus compromissos, provas e o modo de estudo de cada dia.
-        </p>
-      </div>
+      <PageHeader
+        title="Calendário"
+        subtitle="Seus compromissos, provas e o modo de estudo de cada dia."
+        ratImage="/rats/rat-calendar.jpg"
+        ratAlt="Ratinho do calendário"
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Grade do mês */}

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Clock, Target, Layers, Play, Calendar as CalendarIcon, CheckCircle2, Circle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Clock, Target, Layers, Play, Calendar as CalendarIcon, CheckCircle2, Circle, Pencil, Check } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import {
   formatLongDatePT,
@@ -16,7 +16,9 @@ interface InicioPageProps {
 }
 
 export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSession }) => {
-  const { state, activeTrack, toggleReviewCompleted } = useStudy();
+  const { state, activeTrack, toggleReviewCompleted, updateUserName } = useStudy();
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(state.userName);
   const today = toISODate();
   const weekDays = getCurrentWeekDays(today);
 
@@ -46,17 +48,68 @@ export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSessio
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       {/* Coluna principal */}
       <div className="xl:col-span-8 space-y-6">
-        {/* Saudação */}
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-[#9A7228] mb-1">
-            {formatLongDatePT(today)}
-          </p>
-          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[#3B2630]">
-            {getGreeting()}, {state.userName}.
-          </h1>
-          <p className="text-sm text-[#7C636F] mt-1">
-            {activeTrack ? activeTrack.name : 'Nenhuma trilha ativa'}
-          </p>
+        {/* Saudação integrada com mascote */}
+        <div className="bg-gradient-to-r from-[#FAF0F3] via-[#FDF6F8] to-white border border-[#F0DCE2] rounded-2xl px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#9A7228] mb-1">
+              {formatLongDatePT(today)}
+            </p>
+            {editingName ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (nameDraft.trim()) updateUserName(nameDraft.trim());
+                  setEditingName(false);
+                }}
+                className="flex items-center gap-2"
+              >
+                <span className="font-editorial text-2xl sm:text-3xl font-semibold text-[#3B2630]">
+                  {getGreeting()},
+                </span>
+                <input
+                  type="text"
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  className="font-editorial text-2xl sm:text-3xl font-semibold text-[#3B2630] bg-white border border-[#EDD8B0] rounded-xl px-2.5 py-0.5 w-48 focus:outline-none focus:border-[#9E4B6C]"
+                />
+                <button
+                  type="submit"
+                  className="p-1.5 rounded-lg bg-[#9E4B6C] text-white cursor-pointer"
+                  title="Salvar nome"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-2 group">
+                <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[#3B2630]">
+                  {getGreeting()}, {state.userName}.
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameDraft(state.userName);
+                    setEditingName(true);
+                  }}
+                  className="p-1.5 rounded-lg text-[#B89CA8] hover:text-[#9E4B6C] hover:bg-[#FAF0F3] cursor-pointer"
+                  title="Alterar seu nome"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            <p className="text-sm text-[#7C636F] mt-1">
+              {activeTrack ? activeTrack.name : 'Nenhuma trilha ativa'}
+            </p>
+          </div>
+          <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
+            <img
+              src="/rats/rat-mascot.jpg"
+              alt="Ratinho StudyRat"
+              className="w-full h-full object-contain mix-blend-multiply select-none"
+            />
+          </div>
         </div>
 
         {/* Progresso do edital */}
@@ -236,6 +289,25 @@ export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSessio
                 <div className="text-sm mt-0.5">{d.dayNum}</div>
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* Companheiro StudyRat */}
+        <div className="bg-gradient-to-br from-[#FDF6F8] to-white border border-[#F0DCE2] rounded-2xl p-5 flex items-center gap-4">
+          <div className="w-20 h-20 shrink-0 flex items-center justify-center">
+            <img
+              src="/rats/rat-study.jpg"
+              alt="Ratinho estudando"
+              className="w-full h-full object-contain mix-blend-multiply select-none"
+            />
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-editorial text-sm font-semibold text-[#3B2630]">
+              Foco constante
+            </h3>
+            <p className="text-xs text-[#7C636F] mt-0.5 leading-relaxed">
+              Um bloco de cada vez. Seu ratinho de estudos guarda seu progresso!
+            </p>
           </div>
         </div>
 

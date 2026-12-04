@@ -71,9 +71,16 @@ export const StudySessionModal: React.FC<StudySessionModalProps> = ({ open, onCl
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#3B2630]/35 backdrop-blur-[1px]">
       <div className="w-full max-w-md bg-white border border-[#F0DCE2] rounded-2xl p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-editorial text-xl font-semibold text-[#3B2630]">
-            Sessão de estudos
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/rats/rat-study.jpg"
+              alt="Ratinho estudando"
+              className="w-10 h-10 rounded-xl object-cover border border-[#EDD8B0] bg-white"
+            />
+            <h2 className="font-editorial text-xl font-semibold text-[#3B2630]">
+              Sessão de estudos
+            </h2>
+          </div>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-[#7C636F] hover:bg-[#FAF0F3] cursor-pointer"

@@ -32,15 +32,17 @@ export const AuthScreen: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#FDF6F8] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white border border-[#F0DCE2] rounded-2xl p-8">
-        <div className="flex items-center gap-2.5 mb-6">
-          <div className="w-9 h-9 rounded-xl bg-[#FBF5E8] border border-[#EDD8B0] flex items-center justify-center text-[#9A7228]">
-            <BookOpen className="w-5 h-5" />
-          </div>
+        <div className="flex items-center gap-3 mb-6">
+          <img
+            src="/rats/rat-mascot.jpg"
+            alt="Mascote StudyRat"
+            className="w-14 h-14 rounded-2xl object-cover border border-[#EDD8B0] bg-white shrink-0"
+          />
           <div>
             <h1 className="font-editorial text-xl font-semibold text-[#3B2630] leading-tight">
               StudyRat
             </h1>
-            <p className="text-xs text-[#7C636F]">Guia de Estudos Pessoal</p>
+            <p className="text-xs text-[#9A7228] font-medium">Guia de Estudos Pessoal</p>
           </div>
         </div>
 

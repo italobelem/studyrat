@@ -1,6 +1,7 @@
 import React from 'react';
 import { useStudy } from '../context/StudyContext';
 import { toISODate } from '../lib/dateUtils';
+import { PageHeader } from '../components/PageHeader';
 import type { NavSection } from '../types/study';
 
 interface RaioXPageProps {
@@ -45,12 +46,12 @@ export const RaioXPage: React.FC<RaioXPageProps> = ({ onNavigate, onOpenSession 
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Raio-X</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          Como você está indo, só com o que você registrou — sem inventar nada.
-        </p>
-      </div>
+      <PageHeader
+        title="Raio-X"
+        subtitle="Como você está indo, só com o que você registrou — sem inventar nada."
+        ratImage="/rats/rat-detective.jpg"
+        ratAlt="Ratinho detetive analisando dados"
+      />
 
       {/* 4 KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

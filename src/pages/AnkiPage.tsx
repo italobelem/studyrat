@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Download, Trash2, Layers } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { toISODate } from '../lib/dateUtils';
+import { PageHeader } from '../components/PageHeader';
 import type { AnkiCard } from '../types/study';
 
 export const AnkiPage: React.FC = () => {
@@ -61,12 +62,12 @@ export const AnkiPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Anki</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          Crie, organize e exporte seus flashcards diretamente para o Anki.
-        </p>
-      </div>
+      <PageHeader
+        title="Anki"
+        subtitle="Crie, organize e exporte seus flashcards diretamente para o Anki."
+        ratImage="/rats/rat-anki.jpg"
+        ratAlt="Ratinho com flashcards do Anki"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Criar card */}

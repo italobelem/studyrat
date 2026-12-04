@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Clock, BookOpen, Calendar, Sparkles } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { MONTHS_PT, formatShortDatePT, toISODate } from '../lib/dateUtils';
+import { PageHeader } from '../components/PageHeader';
 import type { YearPhaseType } from '../types/study';
 
 const PHASE_COLORS: Record<YearPhaseType, { bg: string; label: string }> = {
@@ -34,12 +35,12 @@ export const AnoPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">O ano</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          O mapa de {currentYear}, mês a mês, e os números que importam.
-        </p>
-      </div>
+      <PageHeader
+        title="O ano"
+        subtitle={`O mapa de ${currentYear}, mês a mês, e os números que importam.`}
+        ratImage="/rats/rat-year.jpg"
+        ratAlt="Ratinho explorador do ano"
+      />
 
       {/* 4 Cards de resumo */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

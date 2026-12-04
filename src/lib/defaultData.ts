@@ -1,5 +1,11 @@
-import type { StudyState } from '../types/study';
+import type { ErrorBoxConfig, StudyState } from '../types/study';
 import { addDaysISO, toISODate } from './dateUtils';
+
+export const DEFAULT_ERROR_BOXES: ErrorBoxConfig[] = [
+  { id: '1', label: '1 · não sabia' },
+  { id: '2', label: '2 · li errado' },
+  { id: '3', label: '3 · a banca enganou' },
+];
 
 export function createInitialState(userName = 'Estudante'): StudyState {
   const today = toISODate();
@@ -199,6 +205,7 @@ export function createInitialState(userName = 'Estudante'): StudyState {
         topicsTarget: idx === 0 ? 12 : 24,
       };
     }),
+    errorBoxes: DEFAULT_ERROR_BOXES,
     errors: [],
     ankiCards: [],
   };

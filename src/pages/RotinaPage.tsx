@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, Sparkles, Plus, Trash2 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
+import { PageHeader } from '../components/PageHeader';
 
 export const RotinaPage: React.FC = () => {
   const { state, updateRoutine } = useStudy();
@@ -45,12 +46,12 @@ export const RotinaPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Minha rotina</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          Seu método de estudo, encaixado na sua realidade.
-        </p>
-      </div>
+      <PageHeader
+        title="Minha rotina"
+        subtitle="Seu método de estudo, encaixado na sua realidade."
+        ratImage="/rats/rat-routine.jpg"
+        ratAlt="Ratinho da rotina de estudos"
+      />
 
       {/* 4 cards de carga horária editáveis */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Minus } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
+import { PageHeader } from '../components/PageHeader';
 
 export const ComparativoPage: React.FC = () => {
   const { state } = useStudy();
@@ -27,12 +28,12 @@ export const ComparativoPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Comparativo</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          Suas trilhas e editais lado a lado: o que é núcleo comum e o que é exclusivo.
-        </p>
-      </div>
+      <PageHeader
+        title="Comparativo"
+        subtitle="Suas trilhas e editais lado a lado: o que é núcleo comum e o que é exclusivo."
+        ratImage="/rats/rat-compare.jpg"
+        ratAlt="Ratinho comparando editais"
+      />
 
       {/* Resumo */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

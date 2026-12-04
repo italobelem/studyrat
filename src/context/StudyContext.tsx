@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { createInitialState } from '../lib/defaultData';
+import { createInitialState, DEFAULT_ERROR_BOXES } from '../lib/defaultData';
 import { addDaysISO, toISODate } from '../lib/dateUtils';
 import type {
   AnkiCard,
   CalendarEvent,
   DayRoutineMode,
+  ErrorBoxConfig,
   ErrorEntry,
   Milestone,
   ReviewInterval,
@@ -64,6 +65,9 @@ interface StudyContextValue {
   addMilestone: (milestone: Omit<Milestone, 'id'>) => void;
   deleteMilestone: (id: string) => void;
   // Errors
+  errorBoxes: ErrorBoxConfig[];
+  addErrorBox: (label: string) => void;
+  deleteErrorBox: (id: string) => void;
   addError: (entry: Omit<ErrorEntry, 'id'>) => void;
   deleteError: (id: string) => void;
   // Anki
@@ -120,7 +124,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         localMode: user ? false : prev.localMode,
       }));
       if (user) {
-        loadFromSupabase(user.id);
+        loadFromSupabase(user);
       }
     });
 
@@ -133,7 +137,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         localMode: user ? false : prev.localMode,
       }));
       if (user) {
-        loadFromSupabase(user.id);
+        loadFromSupabase(user);
       }
     });
 
@@ -142,16 +146,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  const loadFromSupabase = async (userId: string) => {
+  const loadFromSupabase = async (user: User) => {
     if (!supabase) return;
+    const metaName =
+      (user.user_metadata?.name as string | undefined)?.trim() ||
+      user.email?.split('@')[0] ||
+      '';
+
     const { data, error } = await supabase
       .from('study_profiles')
       .select('data')
-      .eq('user_id', userId)
+      .eq('user_id', user.id)
       .maybeSingle();
 
     if (!error && data?.data && Array.isArray((data.data as StudyState).tracks)) {
-      setState(data.data as StudyState);
+      const loaded = data.data as StudyState;
+      const resolvedName =
+        loaded.userName && loaded.userName !== 'Estudante'
+          ? loaded.userName
+          : metaName || loaded.userName || 'Estudante';
+      setState({ ...loaded, userName: resolvedName });
+    } else if (metaName) {
+      setState((prev) => ({
+        ...prev,
+        userName: prev.userName && prev.userName !== 'Estudante' ? prev.userName : metaName,
+      }));
     }
   };
 
@@ -507,6 +526,34 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   }, []);
 
+  const errorBoxes = useMemo(
+    () => (state.errorBoxes && state.errorBoxes.length > 0 ? state.errorBoxes : DEFAULT_ERROR_BOXES),
+    [state.errorBoxes]
+  );
+
+  const addErrorBox = useCallback((label: string) => {
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    setState((prev) => {
+      const current = prev.errorBoxes && prev.errorBoxes.length > 0 ? prev.errorBoxes : DEFAULT_ERROR_BOXES;
+      return {
+        ...prev,
+        errorBoxes: [...current, { id: `box-${Date.now()}`, label: trimmed }],
+      };
+    });
+  }, []);
+
+  const deleteErrorBox = useCallback((id: string) => {
+    setState((prev) => {
+      const current = prev.errorBoxes && prev.errorBoxes.length > 0 ? prev.errorBoxes : DEFAULT_ERROR_BOXES;
+      if (current.length <= 1) return prev;
+      return {
+        ...prev,
+        errorBoxes: current.filter((b) => b.id !== id),
+      };
+    });
+  }, []);
+
   const addError = useCallback((entry: Omit<ErrorEntry, 'id'>) => {
     setState((prev) => ({
       ...prev,
@@ -580,6 +627,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updateRoutine,
     addMilestone,
     deleteMilestone,
+    errorBoxes,
+    addErrorBox,
+    deleteErrorBox,
     addError,
     deleteError,
     addAnkiCard,

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { toISODate } from '../lib/dateUtils';
-import type { ErrorBox } from '../types/study';
+import { PageHeader } from '../components/PageHeader';
 
 const TRICKS = [
   'Trocou quem faz',
@@ -15,7 +15,8 @@ const TRICKS = [
 ];
 
 export const ErrosPage: React.FC = () => {
-  const { state, activeTrack, addError, deleteError } = useStudy();
+  const { state, activeTrack, errorBoxes, addErrorBox, deleteErrorBox, addError, deleteError } =
+    useStudy();
   const subjects = activeTrack?.subjects ?? [];
 
   const [date, setDate] = useState(toISODate());
@@ -24,9 +25,13 @@ export const ErrosPage: React.FC = () => {
   const [itemRef, setItemRef] = useState('');
   const [thought, setThought] = useState('');
   const [correction, setCorrection] = useState('');
-  const [box, setBox] = useState<ErrorBox>(1);
+  const [box, setBox] = useState<string>(errorBoxes[0]?.id ?? '1');
   const [trick, setTrick] = useState('');
-  const [filterBox, setFilterBox] = useState<0 | ErrorBox>(0);
+  const [filterBox, setFilterBox] = useState<string>('all');
+
+  // Nova caixa personalizada
+  const [showNewBox, setShowNewBox] = useState(false);
+  const [newBoxLabel, setNewBoxLabel] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +44,7 @@ export const ErrosPage: React.FC = () => {
       thought: thought.trim(),
       correction: correction.trim(),
       box,
-      trick: box === 3 && trick ? trick : undefined,
+      trick: trick || undefined,
     });
     setTopic('');
     setItemRef('');
@@ -48,24 +53,32 @@ export const ErrosPage: React.FC = () => {
     setTrick('');
   };
 
-  const totalErrors = state.errors.length;
-  const boxCounts = {
-    1: state.errors.filter((e) => e.box === 1).length,
-    2: state.errors.filter((e) => e.box === 2).length,
-    3: state.errors.filter((e) => e.box === 3).length,
+  const handleCreateBox = () => {
+    if (!newBoxLabel.trim()) return;
+    addErrorBox(newBoxLabel.trim());
+    setNewBoxLabel('');
+    setShowNewBox(false);
   };
 
+  const getBoxLabel = (boxId: string | number) => {
+    const strId = String(boxId);
+    return errorBoxes.find((b) => b.id === strId)?.label ?? `Caixa ${strId}`;
+  };
+
+  const totalErrors = state.errors.length;
   const filteredErrors =
-    filterBox === 0 ? state.errors : state.errors.filter((e) => e.box === filterBox);
+    filterBox === 'all'
+      ? state.errors
+      : state.errors.filter((e) => String(e.box) === filterBox);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-semibold text-[#3B2630]">Caderno de erros</h1>
-        <p className="text-sm text-[#7C636F] mt-1">
-          Os três tipos de erro e os truques da banca que te pegaram.
-        </p>
-      </div>
+      <PageHeader
+        title="Caderno de erros"
+        subtitle="Organize seus erros por caixas personalizadas e mapeie os truques da banca."
+        ratImage="/rats/rat-errors.jpg"
+        ratAlt="Ratinho revisando o caderno de erros"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Formulário */}
@@ -149,51 +162,105 @@ export const ErrosPage: React.FC = () => {
             />
           </div>
 
+          {/* Caixas personalizáveis */}
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A68B97] mb-2">
-              Caixa
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { id: 1, label: '1 · não sabia' },
-                  { id: 2, label: '2 · li errado' },
-                  { id: 3, label: '3 · a banca enganou' },
-                ] as const
-              ).map((b) => (
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A68B97]">
+                Caixa / Categoria
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowNewBox((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9E4B6C] hover:underline cursor-pointer"
+              >
+                <Plus className="w-3 h-3" /> Nova caixa
+              </button>
+            </div>
+
+            {showNewBox && (
+              <div className="flex gap-2 mb-2.5">
+                <input
+                  type="text"
+                  value={newBoxLabel}
+                  onChange={(e) => setNewBoxLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleCreateBox();
+                    }
+                  }}
+                  placeholder="Ex: 4 · faltou atenção, Decoreba..."
+                  className="flex-1 px-3 py-1.5 text-xs bg-[#FDF6F8] border border-[#EDD8B0] rounded-xl focus:outline-none focus:border-[#C69B53]"
+                />
                 <button
-                  key={b.id}
                   type="button"
-                  onClick={() => setBox(b.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer transition-colors ${
-                    box === b.id
-                      ? 'bg-[#9E4B6C] border-[#9E4B6C] text-white'
-                      : 'bg-white border-[#F0DCE2] text-[#7C636F] hover:bg-[#FAF0F3]'
-                  }`}
+                  onClick={handleCreateBox}
+                  className="px-3 py-1.5 rounded-xl bg-[#FBF5E8] border border-[#EDD8B0] text-[#9A7228] text-xs font-semibold cursor-pointer"
                 >
-                  {b.label}
+                  Criar
                 </button>
-              ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {errorBoxes.map((b) => {
+                const isSelected = box === b.id;
+                const isDefault = b.id === '1' || b.id === '2' || b.id === '3';
+                return (
+                  <div key={b.id} className="inline-flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => setBox(b.id)}
+                      className={`px-3 py-1.5 text-xs font-medium border cursor-pointer transition-colors ${
+                        !isDefault ? 'rounded-l-xl border-r-0' : 'rounded-xl'
+                      } ${
+                        isSelected
+                          ? 'bg-[#9E4B6C] border-[#9E4B6C] text-white'
+                          : 'bg-white border-[#F0DCE2] text-[#7C636F] hover:bg-[#FAF0F3]'
+                      }`}
+                    >
+                      {b.label}
+                    </button>
+                    {!isDefault && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteErrorBox(b.id);
+                          if (box === b.id) setBox(errorBoxes[0]?.id ?? '1');
+                        }}
+                        className={`px-1.5 py-1.5 rounded-r-xl border text-xs cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#863B59] border-[#9E4B6C] text-white'
+                            : 'bg-[#FAF0F3] border-[#F0DCE2] text-[#A68B97] hover:text-[#9E3B52]'
+                        }`}
+                        title="Remover caixa personalizada"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          {box === 3 && (
-            <div>
-              <label className="block text-xs text-[#7C636F] mb-1">Truque da banca</label>
-              <select
-                value={trick}
-                onChange={(e) => setTrick(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#F0DCE2] rounded-xl"
-              >
-                <option value="">Selecione um padrão (opcional)</option>
-                {TRICKS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div>
+            <label className="block text-xs text-[#7C636F] mb-1">
+              Truque da banca (opcional)
+            </label>
+            <select
+              value={trick}
+              onChange={(e) => setTrick(e.target.value)}
+              className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#F0DCE2] rounded-xl"
+            >
+              <option value="">Nenhum / não se aplica</option>
+              {TRICKS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <button
             type="submit"
@@ -210,17 +277,14 @@ export const ErrosPage: React.FC = () => {
           </h2>
 
           <div className="space-y-3">
-            {[
-              { label: 'Caixa 1 · não sabia', count: boxCounts[1] },
-              { label: 'Caixa 2 · li errado', count: boxCounts[2] },
-              { label: 'Caixa 3 · a banca enganou', count: boxCounts[3] },
-            ].map((item) => {
-              const pct = totalErrors > 0 ? Math.round((item.count / totalErrors) * 100) : 0;
+            {errorBoxes.map((b) => {
+              const count = state.errors.filter((e) => String(e.box) === b.id).length;
+              const pct = totalErrors > 0 ? Math.round((count / totalErrors) * 100) : 0;
               return (
-                <div key={item.label} className="space-y-1">
+                <div key={b.id} className="space-y-1">
                   <div className="flex justify-between text-xs text-[#3B2630]">
-                    <span>{item.label}</span>
-                    <span className="text-[#7C636F]">{item.count}</span>
+                    <span>{b.label}</span>
+                    <span className="text-[#7C636F]">{count}</span>
                   </div>
                   <div className="h-1.5 bg-[#FAF0F3] rounded-full overflow-hidden">
                     <div className="h-full bg-[#9E4B6C]" style={{ width: `${pct}%` }} />
@@ -249,9 +313,6 @@ export const ErrosPage: React.FC = () => {
                 </div>
               );
             })}
-            <p className="text-[11px] text-[#A68B97] pt-1">
-              Na véspera da prova, releia toda a Caixa 3.
-            </p>
           </div>
         </div>
       </div>
@@ -262,18 +323,28 @@ export const ErrosPage: React.FC = () => {
           <h2 className="font-editorial text-lg font-semibold text-[#3B2630]">
             Todos os erros ({filteredErrors.length})
           </h2>
-          <div className="flex items-center gap-1.5">
-            {([0, 1, 2, 3] as const).map((b) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setFilterBox('all')}
+              className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
+                filterBox === 'all'
+                  ? 'bg-[#9E4B6C] text-white'
+                  : 'bg-[#FAF0F3] text-[#7C636F] hover:bg-[#F6E2E9]'
+              }`}
+            >
+              Todos
+            </button>
+            {errorBoxes.map((b) => (
               <button
-                key={b}
-                onClick={() => setFilterBox(b)}
+                key={b.id}
+                onClick={() => setFilterBox(b.id)}
                 className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
-                  filterBox === b
+                  filterBox === b.id
                     ? 'bg-[#9E4B6C] text-white'
                     : 'bg-[#FAF0F3] text-[#7C636F] hover:bg-[#F6E2E9]'
                 }`}
               >
-                {b === 0 ? 'Todos' : `Caixa ${b}`}
+                {b.label}
               </button>
             ))}
           </div>
@@ -290,7 +361,7 @@ export const ErrosPage: React.FC = () => {
                     <span className="font-semibold text-[#3B2630]">{err.topic}</span>
                     <span className="text-[#7C636F]">· {err.subject}</span>
                     <span className="px-2 py-0.5 rounded-full bg-[#FBF5E8] text-[#9A7228] text-[10px] font-medium">
-                      Caixa {err.box}
+                      {getBoxLabel(err.box)}
                     </span>
                     {err.trick && (
                       <span className="px-2 py-0.5 rounded-full bg-[#FAF0F3] text-[#863B59] text-[10px]">
