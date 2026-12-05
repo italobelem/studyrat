@@ -70,7 +70,7 @@ export interface CalendarEvent {
   date: string; // YYYY-MM-DD
   startTime?: string;
   endTime?: string;
-  type: 'pessoal' | 'prova' | 'simulado' | 'feriado';
+  type: 'pessoal' | 'prova' | 'simulado' | 'feriado' | 'google';
   title: string;
   note?: string;
   confirmed: boolean;
@@ -161,6 +161,9 @@ export interface StudyState {
   milestones: Milestone[];
   yearPlan: YearMonthPlan[];
   errorBoxes?: ErrorBoxConfig[];
+  errorTricks?: string[];
   errors: ErrorEntry[];
   ankiCards: AnkiCard[];
+  googleCalendarIcsUrl?: string;
+  googleCalendarLastSync?: string;
 }

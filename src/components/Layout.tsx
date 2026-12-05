@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Home,
   Activity,
@@ -11,8 +11,6 @@ import {
   Layers,
   GitCompare,
   Search,
-  Download,
-  Upload,
   LogOut,
   Play,
   Menu,
@@ -37,11 +35,9 @@ export const Layout: React.FC<LayoutProps> = ({
   onOpenSession,
   children,
 }) => {
-  const { state, auth, exportBackupJson, importBackupJson, signOut } = useStudy();
+  const { state, auth, signOut } = useStudy();
   const [search, setSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [backupMsg, setBackupMsg] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const today = toISODate();
   const pendingReviewsCount = state.reviews.filter(
@@ -82,19 +78,6 @@ export const Layout: React.FC<LayoutProps> = ({
       ],
     },
   ];
-
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = importBackupJson(String(reader.result || ''));
-      setBackupMsg(res.ok ? 'Backup restaurado!' : res.error || 'Erro ao restaurar.');
-      setTimeout(() => setBackupMsg(null), 3500);
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
 
   const handleNav = (id: NavSection) => {
     onNavigate(id);
@@ -182,41 +165,10 @@ export const Layout: React.FC<LayoutProps> = ({
         })}
       </nav>
 
-      {/* Rodapé da Sidebar: Backup & Conta */}
-      <div className="p-3 border-t border-[#F0DCE2] bg-[#FDF9FA] space-y-2">
-        {backupMsg && (
-          <div className="text-[11px] text-[#9A7228] bg-[#FBF5E8] border border-[#EDD8B0] rounded-lg px-2.5 py-1.5">
-            {backupMsg}
-          </div>
-        )}
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            onClick={exportBackupJson}
-            className="flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs text-[#6A525D] bg-white hover:bg-[#FAF0F3] border border-[#F0DCE2] rounded-lg transition-colors cursor-pointer"
-            title="Baixar cópia de segurança em JSON"
-          >
-            <Download className="w-3.5 h-3.5 text-[#9A7228]" />
-            Backup
-          </button>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs text-[#6A525D] bg-white hover:bg-[#FAF0F3] border border-[#F0DCE2] rounded-lg transition-colors cursor-pointer"
-            title="Restaurar cópia de segurança JSON"
-          >
-            <Upload className="w-3.5 h-3.5 text-[#9A7228]" />
-            Restaurar
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json"
-            onChange={handleImportFile}
-            className="hidden"
-          />
-        </div>
-
-        <div className="flex items-center justify-between px-2 pt-1 text-xs text-[#7C636F]">
-          <span className="flex items-center gap-1.5 truncate">
+      {/* Rodapé da Sidebar: Conta & Sincronização */}
+      <div className="p-3.5 border-t border-[#F0DCE2] bg-[#FDF9FA] space-y-1.5">
+        <div className="flex items-center justify-between px-1 text-xs text-[#3B2630]">
+          <span className="flex items-center gap-1.5 truncate font-medium">
             {auth.user ? (
               <>
                 <Cloud className="w-3.5 h-3.5 text-[#9A7228] shrink-0" />
@@ -237,6 +189,15 @@ export const Layout: React.FC<LayoutProps> = ({
             <LogOut className="w-3.5 h-3.5" />
           </button>
         </div>
+        {auth.user && (
+          <div className="px-1 text-[10px] text-[#7C636F] break-words">
+            {auth.syncStatus === 'saving'
+              ? 'Salvando na nuvem...'
+              : auth.syncStatus === 'error'
+              ? `Erro ao salvar: ${auth.syncError || 'verifique a tabela study_profiles no Supabase'}`
+              : 'Sincronizado na nuvem'}
+          </div>
+        )}
       </div>
     </div>
   );

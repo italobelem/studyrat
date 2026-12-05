@@ -33,6 +33,7 @@ export const EditaisPage: React.FC = () => {
     activeTrack,
     setActiveTrackId,
     addTrack,
+    updateTrackExamDate,
     deleteTrack,
     addSubject,
     addTopic,
@@ -58,6 +59,8 @@ export const EditaisPage: React.FC = () => {
   const [previewSubjects, setPreviewSubjects] = useState<Subject[]>([]);
   const [extractionInfo, setExtractionInfo] = useState<string | null>(null);
   const [pdfTrackName, setPdfTrackName] = useState('');
+  const [pdfExamDate, setPdfExamDate] = useState('');
+  const [pdfExamConfirmed, setPdfExamConfirmed] = useState(true);
   const pdfInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -188,6 +191,8 @@ export const EditaisPage: React.FC = () => {
       id: `track-pdf-${Date.now()}`,
       name: fullName,
       subtitle: `Importado de PDF (${pdfDoc.pageCount} pág.)`,
+      examDate: pdfExamDate || undefined,
+      examConfirmed: pdfExamConfirmed,
       subjects: previewSubjects,
     });
     setPdfModalOpen(false);
@@ -197,6 +202,8 @@ export const EditaisPage: React.FC = () => {
     setDetectedCargos([]);
     setSelectedCargo('');
     setCustomCargoInput('');
+    setPdfExamDate('');
+    setPdfExamConfirmed(true);
     setExtractionInfo(null);
   };
 
@@ -311,6 +318,25 @@ export const EditaisPage: React.FC = () => {
                 <span>Estudado {studiedCount}</span>
                 <span>· Revisado {reviewedCount}</span>
                 <span>· Dominado {masteredCount}</span>
+              </div>
+
+              {/* Data da prova do edital ativo (integrada ao Calendário e O Ano) */}
+              <div className="mt-3 pt-3 border-t border-[#FAF0F3] flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-[#7C636F] shrink-0">
+                  Data da prova:
+                </label>
+                <input
+                  type="date"
+                  value={activeTrack.examDate ?? ''}
+                  onChange={(e) =>
+                    updateTrackExamDate(
+                      activeTrack.id,
+                      e.target.value,
+                      Boolean(activeTrack.examConfirmed ?? true)
+                    )
+                  }
+                  className="px-2 py-1 text-[11px] bg-[#FDF6F8] border border-[#EDD8B0] rounded-lg text-[#3B2630] focus:outline-none focus:border-[#9E4B6C]"
+                />
               </div>
             </div>
 
@@ -584,6 +610,33 @@ export const EditaisPage: React.FC = () => {
                       ))}
                       <option value="__custom__">Digitar outro cargo manualmente...</option>
                       <option value="__all__">Todos os cargos (edital completo)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#7C636F] mb-1">
+                      Data da prova (integra ao Calendário)
+                    </label>
+                    <input
+                      type="date"
+                      value={pdfExamDate}
+                      onChange={(e) => setPdfExamDate(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#EDD8B0] rounded-xl focus:outline-none focus:border-[#C69B53]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#7C636F] mb-1">
+                      Status da data da prova
+                    </label>
+                    <select
+                      value={pdfExamConfirmed ? 'confirmada' : 'estimada'}
+                      onChange={(e) => setPdfExamConfirmed(e.target.value === 'confirmada')}
+                      className="w-full px-3 py-2 text-xs bg-[#FDF6F8] border border-[#F0DCE2] rounded-xl focus:outline-none focus:border-[#C69B53]"
+                    >
+                      <option value="confirmada">Data confirmada no edital</option>
+                      <option value="estimada">Data estimada</option>
                     </select>
                   </div>
                 </div>

@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { createInitialState, DEFAULT_ERROR_BOXES } from '../lib/defaultData';
+import { createInitialState, DEFAULT_ERROR_BOXES, DEFAULT_ERROR_TRICKS } from '../lib/defaultData';
 import { addDaysISO, toISODate } from '../lib/dateUtils';
 import type {
   AnkiCard,
@@ -27,6 +27,7 @@ interface AuthState {
   localMode: boolean;
   loading: boolean;
   syncStatus: 'idle' | 'saving' | 'saved' | 'error';
+  syncError: string | null;
 }
 
 interface StudyContextValue {
@@ -47,6 +48,7 @@ interface StudyContextValue {
   importBackupJson: (jsonText: string) => { ok: boolean; error?: string };
   // Tracks & Topics
   addTrack: (track: Track) => void;
+  updateTrackExamDate: (trackId: string, examDate: string, confirmed: boolean) => void;
   deleteTrack: (trackId: string) => void;
   addSubject: (trackId: string, name: string) => void;
   addTopic: (trackId: string, subjectId: string, code: string, title: string) => void;
@@ -60,6 +62,8 @@ interface StudyContextValue {
   // Calendar & Routine
   addEvent: (event: Omit<CalendarEvent, 'id'>) => void;
   deleteEvent: (eventId: string) => void;
+  syncGoogleCalendar: (icsUrl?: string) => Promise<{ ok: boolean; count?: number; error?: string }>;
+  disconnectGoogleCalendar: () => void;
   setDayMode: (isoDate: string, mode: DayRoutineMode) => void;
   updateRoutine: (routine: RoutineConfig) => void;
   addMilestone: (milestone: Omit<Milestone, 'id'>) => void;
@@ -68,6 +72,9 @@ interface StudyContextValue {
   errorBoxes: ErrorBoxConfig[];
   addErrorBox: (label: string) => void;
   deleteErrorBox: (id: string) => void;
+  errorTricks: string[];
+  addErrorTrick: (label: string) => void;
+  deleteErrorTrick: (label: string) => void;
   addError: (entry: Omit<ErrorEntry, 'id'>) => void;
   deleteError: (id: string) => void;
   // Anki
@@ -100,7 +107,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localMode: localStorage.getItem(LOCAL_USER_KEY) === 'true' || !isSupabaseConfigured,
     loading: isSupabaseConfigured,
     syncStatus: 'idle',
+    syncError: null,
   });
+  // Garante que nunca sobrescrevemos os dados da nuvem antes de carregar o perfil do usuário em um novo dispositivo
+  const cloudLoadedUserIdRef = useRef<string | null>(null);
 
   // Save to localStorage whenever state changes
   useEffect(() => {
@@ -159,7 +169,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .eq('user_id', user.id)
       .maybeSingle();
 
-    if (!error && data?.data && Array.isArray((data.data as StudyState).tracks)) {
+    if (error) {
+      cloudLoadedUserIdRef.current = user.id;
+      setAuth((prev) => ({ ...prev, syncStatus: 'error', syncError: error.message }));
+      return;
+    }
+
+    if (data?.data && Array.isArray((data.data as StudyState).tracks)) {
       const loaded = data.data as StudyState;
       const resolvedName =
         loaded.userName && loaded.userName !== 'Estudante'
@@ -172,23 +188,30 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         userName: prev.userName && prev.userName !== 'Estudante' ? prev.userName : metaName,
       }));
     }
+    cloudLoadedUserIdRef.current = user.id;
+    setAuth((prev) => ({ ...prev, syncStatus: 'saved', syncError: null }));
   };
 
-  // Debounced save to Supabase when authenticated
+  // Debounced save to Supabase when authenticated (somente após carregar o estado da nuvem)
   useEffect(() => {
     if (!supabase || !auth.user) return;
+    if (cloudLoadedUserIdRef.current !== auth.user.id) return;
     const userId = auth.user.id;
-    setAuth((prev) => ({ ...prev, syncStatus: 'saving' }));
+    setAuth((prev) => ({ ...prev, syncStatus: 'saving', syncError: null }));
 
     const timer = setTimeout(async () => {
-      const { error } = await supabase!.from('study_profiles').upsert({
-        user_id: userId,
-        data: state,
-        updated_at: new Date().toISOString(),
-      });
+      const { error } = await supabase!.from('study_profiles').upsert(
+        {
+          user_id: userId,
+          data: state,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
       setAuth((prev) => ({
         ...prev,
         syncStatus: error ? 'error' : 'saved',
+        syncError: error ? error.message : null,
       }));
     }, 900);
 
@@ -218,11 +241,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const signOut = useCallback(async () => {
+    cloudLoadedUserIdRef.current = null;
     if (supabase && auth.user) {
       await supabase.auth.signOut();
     }
     localStorage.removeItem(LOCAL_USER_KEY);
-    setAuth({ user: null, localMode: false, loading: false, syncStatus: 'idle' });
+    localStorage.removeItem(STORAGE_KEY);
+    setState(createInitialState());
+    setAuth({ user: null, localMode: false, loading: false, syncStatus: 'idle', syncError: null });
   }, [auth.user]);
 
   const enterLocalMode = useCallback((name?: string) => {
@@ -274,12 +300,56 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const addTrack = useCallback((track: Track) => {
-    setState((prev) => ({
-      ...prev,
-      tracks: [...prev.tracks, track],
-      activeTrackId: track.id,
-    }));
+    setState((prev) => {
+      const nextEvents = track.examDate
+        ? [
+            ...prev.events.filter((e) => e.id !== `exam-track-${track.id}`),
+            {
+              id: `exam-track-${track.id}`,
+              date: track.examDate,
+              type: 'prova' as const,
+              title: `Prova · ${track.name}`,
+              confirmed: Boolean(track.examConfirmed),
+            },
+          ]
+        : prev.events;
+
+      return {
+        ...prev,
+        tracks: [...prev.tracks, track],
+        activeTrackId: track.id,
+        events: nextEvents,
+      };
+    });
   }, []);
+
+  const updateTrackExamDate = useCallback(
+    (trackId: string, examDate: string, confirmed: boolean) => {
+      setState((prev) => {
+        const targetTrack = prev.tracks.find((t) => t.id === trackId);
+        const tracks = prev.tracks.map((t) =>
+          t.id === trackId ? { ...t, examDate: examDate || undefined, examConfirmed: confirmed } : t
+        );
+        const filteredEvents = prev.events.filter((e) => e.id !== `exam-track-${trackId}`);
+        const events =
+          examDate && targetTrack
+            ? [
+                ...filteredEvents,
+                {
+                  id: `exam-track-${trackId}`,
+                  date: examDate,
+                  type: 'prova' as const,
+                  title: `Prova · ${targetTrack.name}`,
+                  confirmed,
+                },
+              ]
+            : filteredEvents;
+
+        return { ...prev, tracks, events };
+      });
+    },
+    []
+  );
 
   const deleteTrack = useCallback((trackId: string) => {
     setState((prev) => {
@@ -288,6 +358,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...prev,
         tracks: remaining,
         activeTrackId: prev.activeTrackId === trackId ? remaining[0]?.id ?? '' : prev.activeTrackId,
+        events: prev.events.filter((e) => e.id !== `exam-track-${trackId}`),
       };
     });
   }, []);
@@ -499,6 +570,75 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   }, []);
 
+  const syncGoogleCalendar = useCallback(
+    async (explicitUrl?: string): Promise<{ ok: boolean; count?: number; error?: string }> => {
+      const targetUrl = (explicitUrl ?? state.googleCalendarIcsUrl ?? '').trim();
+      if (!targetUrl) {
+        return { ok: false, error: 'Cole o link iCal (.ics) do seu Google Agenda.' };
+      }
+
+      try {
+        const response = await fetch('/api/gcal-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ icsUrl: targetUrl }),
+        });
+        const data = (await response.json()) as {
+          events?: {
+            id: string;
+            date: string;
+            startTime?: string;
+            endTime?: string;
+            title: string;
+            note?: string;
+          }[];
+          error?: string;
+        };
+
+        if (!response.ok || !data.events) {
+          return { ok: false, error: data.error || 'Não foi possível sincronizar o Google Agenda.' };
+        }
+
+        const syncedEvents: CalendarEvent[] = data.events.map((ev) => ({
+          id: ev.id,
+          date: ev.date,
+          startTime: ev.startTime,
+          endTime: ev.endTime,
+          type: 'google',
+          title: ev.title,
+          note: ev.note,
+          confirmed: true,
+        }));
+
+        const nowTime = new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        setState((prev) => ({
+          ...prev,
+          googleCalendarIcsUrl: targetUrl,
+          googleCalendarLastSync: nowTime,
+          events: [...prev.events.filter((e) => e.type !== 'google'), ...syncedEvents],
+        }));
+
+        return { ok: true, count: syncedEvents.length };
+      } catch {
+        return { ok: false, error: 'Erro de conexão ao buscar o Google Agenda.' };
+      }
+    },
+    [state.googleCalendarIcsUrl]
+  );
+
+  const disconnectGoogleCalendar = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      googleCalendarIcsUrl: undefined,
+      googleCalendarLastSync: undefined,
+      events: prev.events.filter((e) => e.type !== 'google'),
+    }));
+  }, []);
+
   const setDayMode = useCallback((isoDate: string, mode: DayRoutineMode) => {
     setState((prev) => ({
       ...prev,
@@ -551,6 +691,37 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...prev,
         errorBoxes: current.filter((b) => b.id !== id),
       };
+    });
+  }, []);
+
+  const errorTricks = useMemo(
+    () =>
+      state.errorTricks && state.errorTricks.length > 0
+        ? state.errorTricks
+        : DEFAULT_ERROR_TRICKS,
+    [state.errorTricks]
+  );
+
+  const addErrorTrick = useCallback((label: string) => {
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    setState((prev) => {
+      const current =
+        prev.errorTricks && prev.errorTricks.length > 0
+          ? prev.errorTricks
+          : DEFAULT_ERROR_TRICKS;
+      if (current.some((t) => t.toLowerCase() === trimmed.toLowerCase())) return prev;
+      return { ...prev, errorTricks: [...current, trimmed] };
+    });
+  }, []);
+
+  const deleteErrorTrick = useCallback((label: string) => {
+    setState((prev) => {
+      const current =
+        prev.errorTricks && prev.errorTricks.length > 0
+          ? prev.errorTricks
+          : DEFAULT_ERROR_TRICKS;
+      return { ...prev, errorTricks: current.filter((t) => t !== label) };
     });
   }, []);
 
@@ -613,6 +784,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     exportBackupJson,
     importBackupJson,
     addTrack,
+    updateTrackExamDate,
     deleteTrack,
     addSubject,
     addTopic,
@@ -623,6 +795,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addSession,
     addEvent,
     deleteEvent,
+    syncGoogleCalendar,
+    disconnectGoogleCalendar,
     setDayMode,
     updateRoutine,
     addMilestone,
@@ -630,6 +804,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     errorBoxes,
     addErrorBox,
     deleteErrorBox,
+    errorTricks,
+    addErrorTrick,
+    deleteErrorTrick,
     addError,
     deleteError,
     addAnkiCard,

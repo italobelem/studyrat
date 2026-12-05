@@ -43,6 +43,18 @@ export interface CargoFilterResult {
  * Extrai texto do PDF preservando espaços reais entre palavras
  * e retornando as linhas separadas por página para remover cabeçalhos/rodapés repetitivos automaticamente.
  */
+/**
+ * Sanitiza caracteres corrompidos de fontes PDF customizadas (Unicode Private Use Area \uE000-\uF8FF e \uFFFD)
+ * para evitar caixas quebradas na UI e ajudar a IA a reconstruir as palavras corretamente.
+ */
+function sanitizePdfString(str: string): string {
+  // Mapeamento comum de fontes FGV/InDesign onde E04C..E052 substituem vogais/letras
+  return str
+    .replace(/[\uE000-\uF8FF\uFFFD]/g, '?')
+    .replace(/\u00AD/g, '') // soft hyphen
+    .replace(/\s+/g, ' ');
+}
+
 export async function extractPagesFromPdf(
   file: File
 ): Promise<{ pages: string[][]; pageCount: number }> {
@@ -60,7 +72,7 @@ export async function extractPagesFromPdf(
 
     for (const item of content.items) {
       if (!('str' in item)) continue;
-      const str = item.str;
+      const str = sanitizePdfString(item.str);
       if (!str) continue;
 
       const x = item.transform[4];
@@ -346,13 +358,21 @@ export function indexEditalLines(allLines: string[], pageCount: number): ParsedE
     }
   }
 
+  // Se o corte estrutural ficou muito curto (< 1200 caracteres), inclui a segunda metade do edital
+  // para garantir que a IA sempre receba o conteúdo programático completo em qualquer formato de banca!
+  const joinedSyllabus = syllabusLines.join('\n');
+  const safeSyllabusText =
+    joinedSyllabus.length >= 1200
+      ? joinedSyllabus
+      : allLines.slice(Math.floor(allLines.length * 0.35)).join('\n');
+
   return {
     pageCount,
     cargos: Array.from(cargoMap.values()),
     sections: nonEmptySections,
     syllabusLines,
-    syllabusText: syllabusLines.join('\n'),
-    cargoExcerptText: [...allLines.slice(0, 180), '---', ...syllabusLines.slice(0, 350)].join('\n'),
+    syllabusText: safeSyllabusText,
+    cargoExcerptText: [...allLines.slice(0, 220), '---', ...syllabusLines.slice(0, 400)].join('\n'),
   };
 }
 
@@ -469,10 +489,50 @@ export function extractSubjectsForCargo(
   };
 }
 
+function breakLongTopic(code: string, text: string): { code: string; title: string }[] {
+  const clean = text.replace(/\.$/, '').trim();
+  if (clean.length <= 260) {
+    return [{ code, title: clean }];
+  }
+
+  // 1. Tenta quebrar por subtemas inline com dois-pontos após ponto final
+  // Ex: "Windows e Linux: ... . Serviços Web, Correio Eletrônico: ... . Banco de Dados: ..."
+  const colonSections = clean
+    .split(/(?<=\.)\s+(?=[A-ZÀ-Ý][A-Za-zÀ-ÿ0-9\s,/()\-–]{2,70}:\s)/)
+    .map((s) => s.replace(/\.$/, '').trim())
+    .filter((s) => s.length > 4);
+
+  if (colonSections.length > 1) {
+    return colonSections.flatMap((sec, idx) => {
+      const subCode = `${code}.${idx + 1}`;
+      if (sec.length <= 320) return [{ code: subCode, title: sec }];
+      // Se ainda ficar grande, quebra por frases dentro do subtema
+      const innerSentences = sec
+        .split(/\.\s+(?=[A-ZÀ-Ý])/)
+        .map((s) => s.replace(/\.$/, '').trim())
+        .filter((s) => s.length > 6);
+      return innerSentences.map((s, j) => ({ code: `${subCode}.${j + 1}`, title: s }));
+    });
+  }
+
+  // 2. Quebra por frases curtas separadas por ponto final
+  const sentences = clean
+    .split(/\.\s+(?=[A-ZÀ-Ý])/)
+    .map((s) => s.replace(/\.$/, '').trim())
+    .filter((s) => s.length > 6);
+
+  if (sentences.length > 1) {
+    return sentences.map((s, i) => ({ code: `${code}.${i + 1}`, title: s }));
+  }
+
+  return [{ code, title: clean }];
+}
+
 function splitTopicsFromParagraph(paragraph: string): { code: string; title: string }[] {
   const clean = paragraph.replace(/\s+/g, ' ').trim();
   if (!clean) return [];
 
+  // 1. Itens numerados inline: "1. Texto", "1.2 Texto", "2 Texto"
   const numberedSplit = clean.split(/(?=(?:^|\s)\d+(?:\.\d+)*\.?\s+[A-ZÀ-Ý])/g);
   if (numberedSplit.length > 1) {
     const items: { code: string; title: string }[] = [];
@@ -481,12 +541,27 @@ function splitTopicsFromParagraph(paragraph: string): { code: string; title: str
       const m = p.match(/^(\d+(?:\.\d+)*)\.?\s+(.+)$/);
       if (m) {
         const title = m[2].replace(/[;.]$/, '').trim();
-        if (title.length > 2) items.push({ code: m[1], title });
+        if (title.length > 2) {
+          items.push(...breakLongTopic(m[1], title));
+        }
       }
     }
     if (items.length > 0) return items;
   }
 
+  // 2. Item único numerado (ex: "35 Windows e Linux: ... Banco de Dados: ...")
+  const singleNumbered = clean.match(/^(\d+(?:\.\d+)*)\.?\s+(.+)$/);
+  if (singleNumbered) {
+    return breakLongTopic(singleNumbered[1], singleNumbered[2]);
+  }
+
+  // 3. Subtemas inline com dois-pontos ou frases
+  const broken = breakLongTopic('1', clean);
+  if (broken.length > 1) {
+    return broken.map((b, i) => ({ code: String(i + 1), title: b.title }));
+  }
+
+  // 4. Itens separados por ponto e vírgula
   if (clean.includes(';')) {
     const parts = clean
       .split(';')
@@ -495,15 +570,6 @@ function splitTopicsFromParagraph(paragraph: string): { code: string; title: str
     if (parts.length > 1) {
       return parts.map((title, i) => ({ code: String(i + 1), title }));
     }
-  }
-
-  const sentences = clean
-    .split(/\.\s+(?=[A-ZÀ-Ý])/)
-    .map((s) => s.replace(/\.$/, '').trim())
-    .filter((s) => s.length > 4);
-
-  if (sentences.length > 1) {
-    return sentences.map((title, i) => ({ code: String(i + 1), title }));
   }
 
   return [{ code: '1', title: clean.replace(/\.$/, '') }];

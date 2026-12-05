@@ -16,6 +16,13 @@ export function addDaysISO(iso: string, days: number): string {
   return toISODate(d);
 }
 
+export function daysUntilISO(targetISO: string, fromISO: string = toISODate()): number {
+  const target = parseISODate(targetISO);
+  const from = parseISODate(fromISO);
+  const diffMs = target.getTime() - from.getTime();
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
 export function formatLongDatePT(iso: string): string {
   const d = parseISODate(iso);
   return d.toLocaleDateString('pt-BR', {

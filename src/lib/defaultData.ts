@@ -7,6 +7,16 @@ export const DEFAULT_ERROR_BOXES: ErrorBoxConfig[] = [
   { id: '3', label: '3 · a banca enganou' },
 ];
 
+export const DEFAULT_ERROR_TRICKS: string[] = [
+  'Trocou quem faz',
+  'Trocou prazo ou número',
+  'Palavra absoluta ou exceção virando regra',
+  'Inverteu ou tirou requisito',
+  'Trocou instituto parecido',
+  'Contrariou a jurisprudência',
+  'Acrescentou o que a lei não diz',
+];
+
 export function createInitialState(userName = 'Estudante'): StudyState {
   const today = toISODate();
   const currentYear = new Date().getFullYear();

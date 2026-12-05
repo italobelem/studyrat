@@ -32,18 +32,20 @@ export const AuthScreen: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#FDF6F8] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white border border-[#F0DCE2] rounded-2xl p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <img
-            src="/rats/rat-mascot.jpg"
-            alt="Mascote StudyRat"
-            className="w-14 h-14 rounded-2xl object-cover border border-[#EDD8B0] bg-white shrink-0"
-          />
-          <div>
-            <h1 className="font-editorial text-xl font-semibold text-[#3B2630] leading-tight">
-              StudyRat
-            </h1>
-            <p className="text-xs text-[#9A7228] font-medium">Guia de Estudos Pessoal</p>
+        <div className="flex flex-col items-center text-center mb-6">
+          <div className="w-32 h-32 flex items-center justify-center mb-2">
+            <img
+              src="/rats/rat-login.jpg"
+              alt="Ratinho StudyRat no teclado"
+              className="w-full h-full object-contain mix-blend-multiply select-none"
+            />
           </div>
+          <h1 className="font-editorial text-2xl font-bold text-[#3B2630] leading-tight">
+            StudyRat
+          </h1>
+          <p className="text-xs text-[#9A7228] font-medium mt-0.5">
+            Guia de Estudos Pessoal
+          </p>
         </div>
 
         <h2 className="font-editorial text-2xl font-semibold text-[#3B2630] mb-1">
