@@ -36,7 +36,7 @@ export interface Track {
   subjects: Subject[];
 }
 
-export type ReviewInterval = 'D+1' | 'D+7' | 'D+30';
+export type ReviewInterval = string; // Ex: 'D+1', 'D+7', 'D+15', 'D+30'
 
 export interface ReviewItem {
   id: string;
@@ -54,6 +54,7 @@ export interface ReviewItem {
 export interface StudySession {
   id: string;
   date: string; // YYYY-MM-DD
+  time?: string; // HH:mm
   durationMinutes: number;
   subjectName: string;
   topicTitle?: string;
@@ -83,6 +84,8 @@ export interface RoutineSlot {
   title: string;
   description: string;
   hours: number;
+  /** Dias da semana (0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb). Se omitido, vale para dias úteis (1-5). */
+  days?: number[];
 }
 
 export interface NightStep {
@@ -164,6 +167,8 @@ export interface StudyState {
   errorTricks?: string[];
   errors: ErrorEntry[];
   ankiCards: AnkiCard[];
+  /** Intervalos em dias para agendar revisões automáticas (ex: [1, 7, 30] ou [7, 15, 30]) */
+  reviewIntervals?: number[];
   googleCalendarIcsUrl?: string;
   googleCalendarLastSync?: string;
 }

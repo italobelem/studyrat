@@ -36,6 +36,7 @@ export const EditaisPage: React.FC = () => {
     updateTrackExamDate,
     deleteTrack,
     addSubject,
+    deleteSubject,
     addTopic,
     cycleTopicStatus,
     deleteTopic,
@@ -227,7 +228,7 @@ export const EditaisPage: React.FC = () => {
       <PageHeader
         title="Editais e trilhas"
         subtitle="Conteúdo programático item por item: estudado, revisado e dominado."
-        ratImage="/rats/rat-study.jpg"
+        ratImage="/rats/rat-editais.jpg"
         ratAlt="Ratinho estudando edital"
         action={
           <button
@@ -348,24 +349,41 @@ export const EditaisPage: React.FC = () => {
                 const isSelected = sub.id === selectedSubjectId;
 
                 return (
-                  <button
+                  <div
                     key={sub.id}
                     onClick={() => setSelectedSubjectId(sub.id)}
-                    className={`w-full p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                    className={`w-full p-2.5 rounded-xl text-left transition-colors cursor-pointer group ${
                       isSelected ? 'bg-[#FDF0F4]' : 'hover:bg-[#FDF9FA]'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs mb-1">
+                    <div className="flex items-center justify-between text-xs mb-1 gap-1.5">
                       <span
-                        className={`font-medium truncate pr-2 ${
+                        className={`font-medium truncate pr-1 ${
                           isSelected ? 'text-[#3B2630]' : 'text-[#6A525D]'
                         }`}
                       >
                         {sub.name}
                       </span>
-                      <span className="text-[11px] text-[#7C636F] shrink-0">
-                        {subSeen}/{sub.topics.length}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] text-[#7C636F]">
+                          {subSeen}/{sub.topics.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Excluir a matéria "${sub.name}" e seus tópicos?`)) {
+                              deleteSubject(activeTrack.id, sub.id);
+                            }
+                          }}
+                          className={`p-0.5 rounded text-[#CBB3BD] hover:text-[#9E3B52] transition-opacity cursor-pointer ${
+                            isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                          }`}
+                          title={`Excluir ${sub.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <div className="h-1.5 bg-[#FAF0F3] rounded-full overflow-hidden">
                       <div
@@ -373,7 +391,7 @@ export const EditaisPage: React.FC = () => {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

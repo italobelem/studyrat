@@ -10,6 +10,8 @@ import {
   RefreshCw,
   Link2,
   Unlink,
+  CheckCircle2,
+  Circle,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import {
@@ -42,6 +44,7 @@ export const CalendarioPage: React.FC = () => {
     syncGoogleCalendar,
     disconnectGoogleCalendar,
     setDayMode,
+    toggleReviewCompleted,
   } = useStudy();
   const todayISO = toISODate();
   const [selectedISO, setSelectedISO] = useState(todayISO);
@@ -119,6 +122,22 @@ export const CalendarioPage: React.FC = () => {
   const selectedEvents = state.events.filter((e) => e.date === selectedISO);
   const selectedReviews = state.reviews.filter((r) => r.dueDate === selectedISO);
   const selectedMode: DayRoutineMode = state.dailyModes[selectedISO] ?? 'integral';
+
+  const getSlotsForISO = (iso: string) => {
+    if (state.dailyModes[iso] === 'descanso') return [];
+    const weekday = parseISODate(iso).getDay();
+    return state.routine.slots
+      .filter((slot) =>
+        (slot.days && slot.days.length > 0 ? slot.days : [1, 2, 3, 4, 5]).includes(weekday)
+      )
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  };
+
+  const selectedDaySlots = useMemo(
+    () => getSlotsForISO(selectedISO),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.routine.slots, state.dailyModes, selectedISO]
+  );
 
   const syncMonthWithISO = (iso: string) => {
     const d = parseISODate(iso);
@@ -253,12 +272,12 @@ export const CalendarioPage: React.FC = () => {
 
           {/* Área principal do Calendário (Dia / Semana / Mês) */}
           <div className="bg-white border border-[#F0DCE2] rounded-2xl p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div className="space-y-3 mb-5">
             <h2 className="font-editorial text-xl font-semibold text-[#3B2630] capitalize">
               {headerTitle}
             </h2>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Alternador Dia / Semana / Mês */}
               <div className="inline-flex rounded-xl bg-[#FAF0F3] p-0.5 border border-[#F0DCE2]">
                 {(
@@ -323,15 +342,23 @@ export const CalendarioPage: React.FC = () => {
                 {calendarCells.map((cell) => {
                   const dayEvents = state.events.filter((e) => e.date === cell.iso);
                   const dayRevs = state.reviews.filter((r) => !r.completed && r.dueDate === cell.iso);
+                  const daySlots = getSlotsForISO(cell.iso);
                   const dayMode = state.dailyModes[cell.iso];
                   const isSelected = cell.iso === selectedISO;
                   const isToday = cell.iso === todayISO;
+
+                  const maxItems = 3;
+                  const visibleEvents = dayEvents.slice(0, maxItems);
+                  const remainingSlots = Math.max(0, maxItems - visibleEvents.length);
+                  const visibleBlocks = daySlots.slice(0, remainingSlots);
+                  const hiddenCount =
+                    dayEvents.length + daySlots.length - (visibleEvents.length + visibleBlocks.length);
 
                   return (
                     <button
                       key={cell.iso}
                       onClick={() => setSelectedISO(cell.iso)}
-                      className={`min-h-20 sm:min-h-24 p-1.5 border-r border-b border-[#F6E8EC] text-left align-top transition-colors cursor-pointer flex flex-col ${
+                      className={`min-h-24 sm:min-h-28 p-1.5 border-r border-b border-[#F6E8EC] text-left align-top transition-colors cursor-pointer flex flex-col ${
                         isSelected
                           ? 'bg-[#FDF0F4] ring-1 ring-inset ring-[#9E4B6C]'
                           : cell.inMonth
@@ -358,7 +385,7 @@ export const CalendarioPage: React.FC = () => {
                         ) : null}
                       </div>
                       <div className="space-y-0.5 w-full">
-                        {dayEvents.slice(0, 2).map((ev) => (
+                        {visibleEvents.map((ev) => (
                           <div
                             key={ev.id}
                             className={`text-[10px] px-1.5 py-0.5 rounded truncate ${
@@ -374,9 +401,19 @@ export const CalendarioPage: React.FC = () => {
                             {ev.title}
                           </div>
                         ))}
-                        {dayEvents.length > 2 && (
+                        {visibleBlocks.map((slot) => (
+                          <div
+                            key={slot.id}
+                            className="text-[10px] px-1.5 py-0.5 rounded truncate bg-[#FDF6F8] border border-[#F0DCE2] text-[#7C455C]"
+                            title={`${slot.startTime}–${slot.endTime} · ${slot.title}`}
+                          >
+                            <span className="opacity-70 mr-1">{slot.startTime}</span>
+                            {slot.title}
+                          </div>
+                        ))}
+                        {hiddenCount > 0 && (
                           <div className="text-[9px] text-[#A68B97] pl-1">
-                            +{dayEvents.length - 2} mais
+                            +{hiddenCount} mais
                           </div>
                         )}
                       </div>
@@ -393,6 +430,7 @@ export const CalendarioPage: React.FC = () => {
               {weekDays.map((wd) => {
                 const dayEvents = state.events.filter((e) => e.date === wd.iso);
                 const dayRevs = state.reviews.filter((r) => !r.completed && r.dueDate === wd.iso);
+                const daySlots = getSlotsForISO(wd.iso);
                 const dayMode = state.dailyModes[wd.iso] ?? 'integral';
                 const isSelected = wd.iso === selectedISO;
 
@@ -445,6 +483,19 @@ export const CalendarioPage: React.FC = () => {
                           <div className="truncate">{ev.title}</div>
                         </div>
                       ))}
+
+                      {daySlots.map((slot) => (
+                        <div
+                          key={slot.id}
+                          className="text-[10px] px-1.5 py-1 rounded leading-tight bg-[#FDF6F8] border border-[#F0DCE2] text-[#7C455C]"
+                          title={`${slot.startTime}–${slot.endTime} · ${slot.title}`}
+                        >
+                          <div className="text-[9px] text-[#9A7228] font-medium">
+                            {slot.startTime}–{slot.endTime}
+                          </div>
+                          <div className="truncate font-medium text-[#3B2630]">{slot.title}</div>
+                        </div>
+                      ))}
                     </div>
                   </button>
                 );
@@ -461,6 +512,7 @@ export const CalendarioPage: React.FC = () => {
                   <strong className="text-[#3B2630] capitalize">{selectedMode}</strong>
                 </div>
                 <div className="text-xs text-[#7C636F]">
+                  {selectedDaySlots.length} {selectedDaySlots.length === 1 ? 'bloco' : 'blocos'} ·{' '}
                   {selectedEvents.length} compromissos · {selectedReviews.length} revisões
                 </div>
               </div>
@@ -474,9 +526,13 @@ export const CalendarioPage: React.FC = () => {
                   <p className="text-xs text-[#7C636F] p-3 rounded-xl bg-[#FAF0F3]">
                     Dia marcado como descanso — aproveite para recarregar as energias!
                   </p>
+                ) : selectedDaySlots.length === 0 ? (
+                  <p className="text-xs text-[#7C636F] p-3 rounded-xl bg-[#FDF9FA] border border-[#F0DCE2]">
+                    Nenhum bloco de estudo configurado para este dia da semana em Minha rotina.
+                  </p>
                 ) : (
                   <div className="space-y-2">
-                    {state.routine.slots.map((slot) => (
+                    {selectedDaySlots.map((slot) => (
                       <div
                         key={slot.id}
                         className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#FDF9FA] border border-[#F0DCE2]"
@@ -504,15 +560,31 @@ export const CalendarioPage: React.FC = () => {
                 ) : (
                   <div className="space-y-1.5">
                     {selectedReviews.map((r) => (
-                      <div
+                      <button
                         key={r.id}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FBF5E8]/70 border border-[#EDD8B0] text-xs"
+                        type="button"
+                        onClick={() => toggleReviewCompleted(r.id)}
+                        className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FBF5E8]/70 hover:bg-[#FBF5E8] border border-[#EDD8B0] text-xs text-left transition-colors cursor-pointer"
                       >
-                        <span className={r.completed ? 'line-through text-[#7C636F]' : 'text-[#3B2630]'}>
-                          {r.topicTitle} · <span className="text-[#7C636F]">{r.subjectName}</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          {r.completed ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#9E4B6C] shrink-0" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-[#C69B53] shrink-0" />
+                          )}
+                          <span
+                            className={`truncate ${
+                              r.completed ? 'line-through text-[#7C636F]' : 'text-[#3B2630] font-medium'
+                            }`}
+                          >
+                            {r.topicTitle}{' '}
+                            <span className="font-normal text-[#7C636F]">· {r.subjectName}</span>
+                          </span>
                         </span>
-                        <span className="text-[10px] font-semibold text-[#9A7228]">{r.interval}</span>
-                      </div>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#9A7228] border border-[#EDD8B0] shrink-0">
+                          {r.interval}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -557,6 +629,42 @@ export const CalendarioPage: React.FC = () => {
 
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A68B97] mb-2">
+                Blocos de rotina
+              </p>
+              {selectedMode === 'descanso' ? (
+                <p className="text-xs text-[#7C636F]">Dia marcado como descanso.</p>
+              ) : selectedDaySlots.length === 0 ? (
+                <p className="text-xs text-[#7C636F]">
+                  Nenhum bloco configurado para este dia da semana.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {selectedDaySlots.map((slot) => (
+                    <div
+                      key={slot.id}
+                      className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-[#FDF9FA] border border-[#F0DCE2]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#3B2630] truncate">
+                          {slot.title}
+                        </div>
+                        {slot.description && (
+                          <div className="text-[11px] text-[#7C636F] truncate">
+                            {slot.description}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-[#FBF5E8] text-[#9A7228] shrink-0">
+                        {slot.startTime}–{slot.endTime}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A68B97] mb-2">
                 Compromissos
               </p>
               {selectedEvents.length === 0 ? (
@@ -584,6 +692,47 @@ export const CalendarioPage: React.FC = () => {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A68B97] mb-2">
+                Revisões agendadas
+              </p>
+              {selectedReviews.length === 0 ? (
+                <p className="text-xs text-[#7C636F]">Nenhuma revisão programada para este dia.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {selectedReviews.map((rev) => (
+                    <button
+                      key={rev.id}
+                      type="button"
+                      onClick={() => toggleReviewCompleted(rev.id)}
+                      className="w-full flex items-start justify-between gap-2 p-2.5 rounded-xl bg-[#FBF5E8]/70 hover:bg-[#FBF5E8] border border-[#EDD8B0] text-left transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        {rev.completed ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#9E4B6C] mt-0.5 shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[#C69B53] mt-0.5 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div
+                            className={`text-xs font-semibold truncate ${
+                              rev.completed ? 'line-through text-[#7C636F]' : 'text-[#3B2630]'
+                            }`}
+                          >
+                            {rev.topicTitle}
+                          </div>
+                          <div className="text-[11px] text-[#7C636F] truncate">{rev.subjectName}</div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#9A7228] border border-[#EDD8B0] shrink-0">
+                        {rev.interval}
+                      </span>
+                    </button>
                   ))}
                 </div>
               )}

@@ -216,6 +216,7 @@ export function createInitialState(userName = 'Estudante'): StudyState {
       };
     }),
     errorBoxes: DEFAULT_ERROR_BOXES,
+    reviewIntervals: [1, 7, 30],
     errors: [],
     ankiCards: [],
   };

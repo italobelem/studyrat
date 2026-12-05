@@ -51,10 +51,13 @@ interface StudyContextValue {
   updateTrackExamDate: (trackId: string, examDate: string, confirmed: boolean) => void;
   deleteTrack: (trackId: string) => void;
   addSubject: (trackId: string, name: string) => void;
+  deleteSubject: (trackId: string, subjectId: string) => void;
   addTopic: (trackId: string, subjectId: string, code: string, title: string) => void;
   cycleTopicStatus: (trackId: string, subjectId: string, topicId: string, nextStatus?: TopicStatus) => void;
   deleteTopic: (trackId: string, subjectId: string, topicId: string) => void;
   // Reviews
+  reviewIntervals: number[];
+  updateReviewIntervals: (days: number[]) => void;
   toggleReviewCompleted: (reviewId: string) => void;
   replanOverdueReviews: () => number;
   // Sessions
@@ -379,6 +382,24 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   }, []);
 
+  const deleteSubject = useCallback((trackId: string, subjectId: string) => {
+    setState((prev) => {
+      const targetTrack = prev.tracks.find((t) => t.id === trackId);
+      const targetSub = targetTrack?.subjects.find((s) => s.id === subjectId);
+      const removedTopicIds = new Set((targetSub?.topics ?? []).map((top) => top.id));
+
+      return {
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.id === trackId
+            ? { ...t, subjects: t.subjects.filter((s) => s.id !== subjectId) }
+            : t
+        ),
+        reviews: prev.reviews.filter((r) => !removedTopicIds.has(r.topicId)),
+      };
+    });
+  }, []);
+
   const addTopic = useCallback((trackId: string, subjectId: string, code: string, title: string) => {
     const trimmed = title.trim();
     if (!trimmed) return;
@@ -452,20 +473,19 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (becameStudied && topicTitle) {
           const alreadyExists = reviews.some((r) => r.topicId === topicId);
           if (!alreadyExists) {
-            const intervals: { label: ReviewInterval; days: number }[] = [
-              { label: 'D+1', days: 1 },
-              { label: 'D+7', days: 7 },
-              { label: 'D+30', days: 30 },
-            ];
-            const created = intervals.map((inv) => ({
-              id: `rev-${topicId}-${inv.label}`,
+            const activeIntervals =
+              Array.isArray(prev.reviewIntervals) && prev.reviewIntervals.length > 0
+                ? prev.reviewIntervals
+                : [1, 7, 30];
+            const created = activeIntervals.map((days) => ({
+              id: `rev-${topicId}-D+${days}`,
               trackId,
               subjectName,
               topicId,
               topicTitle,
-              interval: inv.label,
+              interval: `D+${days}`,
               studiedDate: today,
-              dueDate: addDaysISO(today, inv.days),
+              dueDate: addDaysISO(today, days),
               completed: false,
             }));
             reviews = [...reviews, ...created];
@@ -495,6 +515,23 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ),
       reviews: prev.reviews.filter((r) => r.topicId !== topicId),
     }));
+  }, []);
+
+  const reviewIntervals = useMemo(() => {
+    const raw = state.reviewIntervals;
+    if (Array.isArray(raw) && raw.length > 0) {
+      return [...new Set(raw.filter((n) => Number.isFinite(n) && n >= 1 && n <= 365))].sort(
+        (a, b) => a - b
+      );
+    }
+    return [1, 7, 30];
+  }, [state.reviewIntervals]);
+
+  const updateReviewIntervals = useCallback((days: number[]) => {
+    const cleaned = [...new Set(days.filter((n) => Number.isFinite(n) && n >= 1 && n <= 365))].sort(
+      (a, b) => a - b
+    );
+    setState((prev) => ({ ...prev, reviewIntervals: cleaned }));
   }, []);
 
   const toggleReviewCompleted = useCallback((reviewId: string) => {
@@ -547,13 +584,32 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const addSession = useCallback((session: Omit<StudySession, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      sessions: [
-        { ...session, id: `ses-${Date.now()}` },
-        ...prev.sessions,
-      ],
-    }));
+    const sessionId = `ses-${Date.now()}`;
+    setState((prev) => {
+      const activeIntervals =
+        Array.isArray(prev.reviewIntervals) && prev.reviewIntervals.length > 0
+          ? prev.reviewIntervals
+          : [1, 7, 30];
+
+      const reviewLabel = session.topicTitle?.trim() || session.subjectName;
+      const autoReviews = activeIntervals.map((days) => ({
+        id: `rev-${sessionId}-D+${days}`,
+        trackId: prev.activeTrackId || 'session',
+        subjectName: session.subjectName,
+        topicId: sessionId,
+        topicTitle: reviewLabel,
+        interval: `D+${days}`,
+        studiedDate: session.date,
+        dueDate: addDaysISO(session.date, days),
+        completed: false,
+      }));
+
+      return {
+        ...prev,
+        sessions: [{ ...session, id: sessionId }, ...prev.sessions],
+        reviews: [...prev.reviews, ...autoReviews],
+      };
+    });
   }, []);
 
   const addEvent = useCallback((event: Omit<CalendarEvent, 'id'>) => {
@@ -787,9 +843,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updateTrackExamDate,
     deleteTrack,
     addSubject,
+    deleteSubject,
     addTopic,
     cycleTopicStatus,
     deleteTopic,
+    reviewIntervals,
+    updateReviewIntervals,
     toggleReviewCompleted,
     replanOverdueReviews,
     addSession,

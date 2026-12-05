@@ -63,6 +63,7 @@ const AppShell: React.FC = () => {
 
       <StudySessionModal
         open={sessionModalOpen}
+        onOpen={() => setSessionModalOpen(true)}
         onClose={() => setSessionModalOpen(false)}
       />
     </>

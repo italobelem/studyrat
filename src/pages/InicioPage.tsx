@@ -6,6 +6,7 @@ import {
   formatShortDatePT,
   getCurrentWeekDays,
   getGreeting,
+  parseISODate,
   toISODate,
 } from '../lib/dateUtils';
 import type { NavSection } from '../types/study';
@@ -43,6 +44,13 @@ export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSessio
   const todayReviews = state.reviews.filter((r) => !r.completed && r.dueDate <= today);
   const visibleReviews = todayReviews.slice(0, 3);
   const extraReviewsCount = Math.max(0, todayReviews.length - 3);
+
+  const todayWeekday = parseISODate(today).getDay();
+  const todaySlots = state.routine.slots
+    .filter((slot) =>
+      (slot.days && slot.days.length > 0 ? slot.days : [1, 2, 3, 4, 5]).includes(todayWeekday)
+    )
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -170,7 +178,7 @@ export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSessio
             </h2>
             <span className="text-xs text-[#7C636F]">
               {todayReviews.length} {todayReviews.length === 1 ? 'revisão' : 'revisões'} ·{' '}
-              {state.routine.slots.length} blocos
+              {todaySlots.length} {todaySlots.length === 1 ? 'bloco' : 'blocos'}
             </span>
           </div>
 
@@ -213,7 +221,13 @@ export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSessio
               </button>
             )}
 
-            {state.routine.slots.map((slot) => (
+            {todaySlots.length === 0 && visibleReviews.length === 0 && (
+              <p className="text-xs text-[#7C636F] py-2">
+                Nenhum bloco ou revisão agendado para hoje.
+              </p>
+            )}
+
+            {todaySlots.map((slot) => (
               <div
                 key={slot.id}
                 className="flex items-start justify-between gap-3 py-2 border-b border-[#FAF0F3] last:border-0"
@@ -294,10 +308,10 @@ export const InicioPage: React.FC<InicioPageProps> = ({ onNavigate, onOpenSessio
 
         {/* Companheiro StudyRat */}
         <div className="bg-gradient-to-br from-[#FDF6F8] to-white border border-[#F0DCE2] rounded-2xl p-5 flex items-center gap-4">
-          <div className="w-20 h-20 shrink-0 flex items-center justify-center">
+          <div className="w-24 h-24 shrink-0 flex items-center justify-center">
             <img
-              src="/rats/rat-study.jpg"
-              alt="Ratinho estudando"
+              src="/rats/rat-focus.jpg"
+              alt="Ratinho focado nos estudos"
               className="w-full h-full object-contain mix-blend-multiply select-none"
             />
           </div>
